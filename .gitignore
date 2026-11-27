@@ -1,0 +1,28 @@
+/.local/
+/.npm-cache/
+/dist/
+
+# Dependencies and TypeScript build cache
+node_modules/
+*.tsbuildinfo
+
+# Local environment settings (keep example files)
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Logs and test output
+*.log
+coverage/
+test-results/
+playwright-report/
+blob-report/
+
+# Local editor and operating system files
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+Desktop.ini

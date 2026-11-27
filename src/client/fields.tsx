@@ -1,0 +1,136 @@
+import { Checkbox, CheckboxGroup, CheckboxIndicator } from '@ui-sdk/react/checkbox';
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@ui-sdk/react/collapsible';
+import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field';
+import { FileInput, FileInputDropzone, FileInputItem, FileInputItemRemove, FileInputList, FileInputTrigger } from '@ui-sdk/react/file-input';
+import { Input } from '@ui-sdk/react/input';
+import { Progress, ProgressIndicator, ProgressTrack } from '@ui-sdk/react/progress';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@ui-sdk/react/select';
+import { Check, ChevronDown, CloudUpload, File, FileArchive, X } from 'lucide-react';
+import { useState, type ComponentProps, type ReactNode } from 'react';
+import { uploadLimit, type Dashboard, type SiteSettings, type UpdateMode } from '../shared/contracts.ts';
+
+export function formatBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  const unit = bytes < 1024 ** 2 ? 'KB' : 'MB';
+  return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(bytes / (unit === 'KB' ? 1024 : 1024 ** 2))} ${unit}`;
+}
+
+export function uploadError(files: File[], mode: UpdateMode) {
+  if (!files.length) return 'Choose at least one file to upload.';
+  const zips = files.filter(file => file.name.toLowerCase().endsWith('.zip'));
+  if (mode === 'merge' && (zips.length !== 1 || files.length !== 1)) return 'Choose one ZIP to merge.';
+  if (mode === 'add' && zips.length) return 'Choose individual files to add, or switch to Merge ZIP.';
+  if (zips.length && files.length > 1) return 'Upload a ZIP on its own.';
+  if (files.reduce((total, file) => total + file.size, 0) > uploadLimit) return 'The upload exceeds 128 MiB.';
+  return '';
+}
+
+export function FilePicker({ files, onChange, busy = false, compact = false }: {
+  files: File[]; onChange(files: File[]): void; busy?: boolean; compact?: boolean;
+}) {
+  return <FileInput className={`file-picker${compact ? ' compact' : ''}`} aria-label="Site files" multiple disabled={busy} value={files}
+    onValueChange={(next, details) => {
+      if (details.reason === 'picker' || details.reason === 'drop' || details.reason === 'paste') {
+        onChange([...details.added]);
+      } else {
+        onChange(next);
+      }
+    }}>
+    <FileInputDropzone className="dropzone">
+      <span className="upload-symbol"><CloudUpload size={25} strokeWidth={1.65} aria-hidden="true" /></span>
+      <div className="drop-heading">Drop files here</div>
+      <p>One ZIP or individual files, up to 128 MiB.</p>
+      <FileInputTrigger className="button secondary">{files.length ? 'Choose different files' : 'Browse files'}</FileInputTrigger>
+    </FileInputDropzone>
+    {files.length > 0 && <FileInputList className="file-list" aria-label="Selected files" render={<ul />}>
+      <FileInputItem render={<li />}>{({ file }) => <>
+        {file.name.toLowerCase().endsWith('.zip') ? <FileArchive size={17} aria-hidden="true" /> : <File size={17} aria-hidden="true" />}
+        <span className="file-name" title={file.name}>{file.name}</span><span className="muted file-size">{formatBytes(file.size)}</span>
+        <FileInputItemRemove className="icon-button"><X size={16} aria-hidden="true" /></FileInputItemRemove>
+      </>}</FileInputItem>
+    </FileInputList>}
+  </FileInput>;
+}
+
+function localDate(iso: string | null) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+export function settingsFromForm(form: HTMLFormElement, settings: SiteSettings): SiteSettings {
+  const expiry = String(new FormData(form).get('expiry') ?? '');
+  if (!expiry) return { ...settings, expiresAt: null };
+  if (expiry === localDate(settings.expiresAt)) return settings;
+  const date = new Date(expiry);
+  return { ...settings, expiresAt: Number.isNaN(date.getTime()) ? expiry : date.toISOString() };
+}
+
+export function CheckField({ children, className, ...props }: Omit<ComponentProps<typeof Checkbox>, 'children' | 'className'> & {
+  children: ReactNode; className?: string;
+}) {
+  return <label className={className ? `check ${className}` : 'check'}>
+    <Checkbox {...props}><CheckboxIndicator><Check size={13} aria-hidden="true" /></CheckboxIndicator></Checkbox>
+    {children}
+  </label>;
+}
+
+const accessOptions = [
+  { value: 'default', label: 'Use workspace defaults' },
+  { value: 'custom', label: 'Choose viewers' },
+];
+
+export function AccessFields({ dashboard, value, onChange, busy }: {
+  dashboard: Dashboard; value: SiteSettings; onChange(value: SiteSettings): void; busy: boolean;
+}) {
+  const [expiryEnabled, setExpiryEnabled] = useState(!!value.expiresAt);
+  const viewers = value.viewers ?? [];
+  return <fieldset className="access-fields" disabled={busy}>
+    <legend className="sr-only">Access and expiry</legend>
+    <Field>
+      <FieldLabel className="field-label">Viewer access</FieldLabel>
+      <Select items={accessOptions} value={value.viewers === null ? 'default' : 'custom'} disabled={busy}
+        onValueChange={next => onChange({ ...value, viewers: next === 'custom' ? [...dashboard.defaultViewers] : null })}>
+        <SelectTrigger><SelectValue /><ChevronDown size={15} aria-hidden="true" /></SelectTrigger>
+        <SelectContent sideOffset={4}>
+          {accessOptions.map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
+        </SelectContent>
+      </Select>
+      {value.viewers === null && <FieldDescription className="field-help">{dashboard.defaultViewers.length ? dashboard.defaultViewers.join(', ') : 'No default viewers are configured.'}</FieldDescription>}
+    </Field>
+    {value.viewers !== null && <CheckboxGroup className="choices" aria-label="Allowed viewers" value={viewers}
+      onValueChange={next => onChange({ ...value, viewers: next })}>
+        {dashboard.viewers.map(name => <CheckField key={name} value={name}>{name}</CheckField>)}
+        {!viewers.some(name => dashboard.viewers.includes(name)) && <p className="field-help">Nobody can open this site until you grant viewer access.</p>}
+      </CheckboxGroup>}
+
+    <CheckField className="expiry-toggle" checked={expiryEnabled} onCheckedChange={next => {
+      setExpiryEnabled(next === true);
+      if (next === false) onChange({ ...value, expiresAt: null });
+    }}>Set expiry</CheckField>
+    {expiryEnabled && <Field className="expiry-input" name="expiry">
+      <FieldLabel className="sr-only">Expiry date and time</FieldLabel>
+      <Input type="datetime-local" required defaultValue={localDate(value.expiresAt)} />
+      <FieldDescription className="field-help">Files are deleted after the expiry time in your local time zone.</FieldDescription>
+    </Field>}
+
+    {dashboard.mcpEnabled && <Collapsible className="publishers" defaultOpen={value.publishers.length > 0} disabled={busy}>
+      <CollapsibleTrigger><ChevronDown size={14} aria-hidden="true" />MCP publisher access{value.publishers.length > 0 && <span className="selection-count" aria-hidden="true">{value.publishers.length}</span>}</CollapsibleTrigger>
+      <CollapsiblePanel>
+        <CheckboxGroup className="choices" aria-label="Allowed MCP publishers" value={value.publishers}
+          onValueChange={next => onChange({ ...value, publishers: next })}>
+          {dashboard.publishers.length > 0 ? <p className="field-help">Selected publishers can update this site through MCP.</p> : <p className="field-help">Configure publisher accounts in the server auth file.</p>}
+          {dashboard.publishers.map(name => <CheckField key={name} value={name}>{name}</CheckField>)}
+        </CheckboxGroup>
+      </CollapsiblePanel>
+    </Collapsible>}
+  </fieldset>;
+}
+
+export function UploadProgress({ value, applying }: { value: number | null; applying: string }) {
+  if (value === null) return null;
+  return <div className="upload-progress" role="status">
+    <Progress aria-label="Upload progress" value={value}><ProgressTrack><ProgressIndicator /></ProgressTrack></Progress>
+    <span>{value < 100 ? `Uploading ${value}%` : applying}</span>
+  </div>;
+}
