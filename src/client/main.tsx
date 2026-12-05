@@ -9,7 +9,7 @@ import { Input } from '@ui-sdk/react/input';
 import { Layers3 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Dashboard } from '../shared/contracts.ts';
+import { dashboardSchema, okSchema, type Dashboard } from '../shared/contracts.ts';
 import { api, errorMessage, RequestError } from './api.ts';
 import { Brand } from './brand.tsx';
 
@@ -24,8 +24,8 @@ function Login({ signedIn }: { signedIn(dashboard: Dashboard): void }) {
     setError('');
     const form = new FormData(event.currentTarget);
     try {
-      await api('/login', 'POST', { username: form.get('username'), password: form.get('password') });
-      signedIn(await api<Dashboard>('/dashboard'));
+      await api('/login', okSchema, 'POST', { username: form.get('username'), password: form.get('password') });
+      signedIn(await api('/dashboard', dashboardSchema));
     } catch (error) { setError(errorMessage(error)); }
     finally { setBusy(false); }
   }
@@ -57,7 +57,7 @@ function App() {
   const [failed, setFailed] = useState(false);
   function connect() {
     setFailed(false);
-    void api<Dashboard>('/dashboard').then(setDashboard, (error: unknown) => {
+    void api('/dashboard', dashboardSchema).then(setDashboard, (error: unknown) => {
       if (error instanceof RequestError && error.status === 401) setDashboard(null);
       else setFailed(true);
     });

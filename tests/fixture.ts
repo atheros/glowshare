@@ -8,7 +8,7 @@ import { test as base } from '@playwright/test';
 import { hash } from 'bcryptjs';
 import { readConfig } from '../src/server/config.ts';
 
-const testEnvironment = { QP_PORT: '4522' };
+const testEnvironment = { PORT: '4522' };
 const config = readConfig(testEnvironment);
 export const adminUrl = config.adminOrigin.origin;
 export const siteUrl = config.siteOrigin.origin;
@@ -51,9 +51,9 @@ async function makeServer() {
     let startupError: Error | undefined;
     const processOptions = {
       env: {
-        ...process.env, ...testEnvironment, QP_TRUST_PROXY: String(trustProxy),
-        QP_BIND: config.bind, QP_ADMIN_ORIGIN: adminUrl, QP_SITE_ORIGIN: siteOrigin,
-        QP_MCP_DISABLED: mcpDisabled?.toString(), QP_AUTH_FILE: authFile, QP_DATA_DIR: dataDir,
+        ...process.env, ...testEnvironment, GS_TRUST_PROXY: String(trustProxy),
+        HOST: config.bind, GS_ADMIN_ORIGIN: adminUrl, GS_SITE_ORIGIN: siteOrigin,
+        GS_MCP_DISABLED: mcpDisabled?.toString(), GS_AUTH_FILE: authFile, GS_DATA_DIR: dataDir,
       },
       windowsHide: true,
     };

@@ -1,6 +1,8 @@
 import { Readable } from 'node:stream';
 import { fromBufferPromise } from 'yauzl';
-import { uploadLimit, type UpdateMode } from '../shared/contracts.ts';
+import { z } from 'zod';
+import type { UpdateMode } from '../shared/contracts.ts';
+import { isZip, maxSiteFiles, uploadSchema } from '../shared/uploads.ts';
 
 export class PublishError extends Error {
   readonly status: 400 | 403 | 404 | 409 | 413;
@@ -17,11 +19,6 @@ export interface Upload {
   open(): Promise<Readable>;
 }
 
-export interface SiteFile {
-  path: string;
-  bytes: number;
-}
-
 interface IncomingFile extends SiteFile {
   open(): Promise<Readable>;
 }
@@ -29,31 +26,27 @@ interface IncomingFile extends SiteFile {
 const unsafeSegment = /[<>:"\\|?*\u0000-\u001f\u007f]|[ .]$/;
 const reservedName = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i;
 export const maxSiteBytes = 512 * 1024 ** 2;
-export const maxSiteFiles = 10_000;
+const pathSchema = z.string().max(600).refine(path => path.split('/').every(segment =>
+  segment && Buffer.byteLength(segment) <= 240 && !unsafeSegment.test(segment) && !reservedName.test(segment)));
+export const siteFileSchema = z.object({ path: pathSchema, bytes: z.int().nonnegative() });
+type SiteFile = z.infer<typeof siteFileSchema>;
 
 export function safePath(path: string) {
-  if (path.length > 600 || path.split('/').some(segment =>
-    !segment || Buffer.byteLength(segment) > 240 || unsafeSegment.test(segment) || reservedName.test(segment))) {
+  if (!pathSchema.safeParse(path).success) {
     throw new PublishError('One file has an unsupported path. Check the file or ZIP and try again.');
   }
   return path;
 }
 
-function isZip(upload: Upload) {
-  return upload.name.toLowerCase().endsWith('.zip');
-}
-
 export async function withFiles<T>(uploads: Upload[], mode: UpdateMode, use: (files: IncomingFile[]) => Promise<T>) {
-  if (uploads.length === 0) throw new PublishError('Choose at least one file to upload.');
-  if (uploads.reduce((sum, file) => sum + file.bytes, 0) > uploadLimit) {
-    throw new PublishError('The upload exceeds 128 MiB.', 413);
+  const parsed = uploadSchema.safeParse({ mode, files: uploads });
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const exceedsLimit = issue.code === 'too_big' || (issue.code === 'custom' && issue.params?.status === 413);
+    throw new PublishError(issue.message, exceedsLimit ? 413 : 400);
   }
-  if (uploads.length > maxSiteFiles) throw new PublishError('The upload contains too many files.', 413);
-  const archive = uploads.length === 1 && isZip(uploads[0]) ? uploads[0] : null;
-  if (mode === 'merge' && !archive) throw new PublishError('Choose one ZIP to merge.');
-  if (mode === 'add' && uploads.some(isZip)) throw new PublishError('Choose individual files to add. To upload a ZIP, choose Merge ZIP or Replace site.');
+  const archive = uploads.length === 1 && isZip(uploads[0].name) ? uploads[0] : null;
   if (!archive) {
-    if (uploads.some(isZip)) throw new PublishError('Upload a ZIP on its own.');
     return use(uploads.map(upload => ({ ...upload, path: safePath(upload.name) })));
   }
 

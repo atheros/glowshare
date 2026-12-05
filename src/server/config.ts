@@ -1,38 +1,62 @@
 import { resolve } from 'node:path';
+import { z } from 'zod';
 
 export const defaultPort = 4521;
 
-function origin(value: string | undefined, fallback: string, name: string) {
-  const url = new URL(value ?? fallback);
-  if (!['http:', 'https:'].includes(url.protocol) || url.href !== `${url.origin}/`) {
-    throw new Error(`${name} must be an HTTP(S) origin without a path.`);
+const origin = z.string().transform((value, ctx) => {
+  const url = URL.parse(value);
+  if (!url || !['http:', 'https:'].includes(url.protocol) || url.href !== `${url.origin}/`) {
+    ctx.addIssue({ code: 'custom', message: 'Must be an HTTP(S) origin without a path.' });
+    return z.NEVER;
   }
   if (url.protocol === 'http:' && !['127.0.0.1', 'localhost'].includes(url.hostname)) {
-    throw new Error(`${name} must use HTTPS outside loopback.`);
+    ctx.addIssue({ code: 'custom', message: 'Must use HTTPS outside loopback.' });
+    return z.NEVER;
   }
   return url;
-}
+});
+
+const portError = 'Must be a valid TCP port.';
+const flag = z.stringbool({ truthy: ['true'], falsy: ['false'], case: 'sensitive', error: 'Must be true or false.' });
+const path = z.string().refine(value => value.trim().length > 0 && !value.includes('\0'), 'Must be a non-empty path.');
+
+const environmentSchema = z.object({
+  PORT: z.string().transform(Number).pipe(z.int(portError).min(1, portError).max(65_535, portError)).default(defaultPort),
+  HOST: z.string().regex(/^[^\s\0]+$/, 'Must be a non-empty bind address without whitespace.').default('127.0.0.1'),
+  GS_ADMIN_ORIGIN: origin.optional(),
+  GS_SITE_ORIGIN: origin.optional(),
+  GS_TRUST_PROXY: flag.default(false),
+  GS_MCP_DISABLED: flag.default(false),
+  GS_DATA_DIR: path.default('.local/sites'),
+  GS_AUTH_FILE: path.default('.local/auth.json'),
+  GS_BOOTSTRAP_ADMIN_USERNAME: z.string().optional(),
+  GS_BOOTSTRAP_ADMIN_PASSWORD_HASH: z.string().optional(),
+}).refine(env => env.HOST === '127.0.0.1' || env.GS_ADMIN_ORIGIN !== undefined, {
+  path: ['GS_ADMIN_ORIGIN'],
+  message: 'Set this when binding outside loopback.',
+});
 
 export function readConfig(env = process.env) {
-  const port = Number(env.QP_PORT ?? defaultPort);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('QP_PORT must be a valid TCP port.');
-  const bind = env.QP_BIND ?? '127.0.0.1';
-  if (bind !== '127.0.0.1' && !env.QP_ADMIN_ORIGIN) {
-    throw new Error('Set QP_ADMIN_ORIGIN when binding outside loopback.');
+  const parsed = environmentSchema.safeParse(env);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`);
+    throw new Error(`Invalid GlowShare environment:\n${issues.join('\n')}`);
   }
-  const adminOrigin = origin(env.QP_ADMIN_ORIGIN, `http://localhost:${port}`, 'QP_ADMIN_ORIGIN');
-  const siteOrigin = origin(env.QP_SITE_ORIGIN, adminOrigin.origin, 'QP_SITE_ORIGIN');
-  const trustProxy = env.QP_TRUST_PROXY ?? 'false';
-  if (trustProxy !== 'true' && trustProxy !== 'false') throw new Error('QP_TRUST_PROXY must be true or false.');
-  const mcpDisabled = env.QP_MCP_DISABLED ?? 'false';
-  if (mcpDisabled !== 'true' && mcpDisabled !== 'false') throw new Error('QP_MCP_DISABLED must be true or false.');
+
+  const settings = parsed.data;
+  const adminOrigin = settings.GS_ADMIN_ORIGIN ?? new URL(`http://localhost:${settings.PORT}`);
   return {
-    port, bind, adminOrigin, siteOrigin, trustProxy: trustProxy === 'true', mcpEnabled: mcpDisabled === 'false',
-    dataDir: resolve(env.QP_DATA_DIR ?? '.local/sites'),
-    authFile: resolve(env.QP_AUTH_FILE ?? '.local/auth.json'),
+    port: settings.PORT,
+    bind: settings.HOST,
+    adminOrigin,
+    siteOrigin: settings.GS_SITE_ORIGIN ?? new URL(adminOrigin.origin),
+    trustProxy: settings.GS_TRUST_PROXY,
+    mcpEnabled: !settings.GS_MCP_DISABLED,
+    dataDir: resolve(settings.GS_DATA_DIR),
+    authFile: resolve(settings.GS_AUTH_FILE),
     bootstrapAdmin: {
-      username: env.QP_BOOTSTRAP_ADMIN_USERNAME,
-      passwordHash: env.QP_BOOTSTRAP_ADMIN_PASSWORD_HASH,
+      username: settings.GS_BOOTSTRAP_ADMIN_USERNAME,
+      passwordHash: settings.GS_BOOTSTRAP_ADMIN_PASSWORD_HASH,
     },
     cleanupIntervalMs: 5000,
   };

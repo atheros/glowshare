@@ -7,7 +7,8 @@ import { Progress, ProgressIndicator, ProgressTrack } from '@ui-sdk/react/progre
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@ui-sdk/react/select';
 import { Check, ChevronDown, CloudUpload, File, FileArchive, X } from 'lucide-react';
 import { useState, type ComponentProps, type ReactNode } from 'react';
-import { uploadLimit, type Dashboard, type SiteSettings, type UpdateMode } from '../shared/contracts.ts';
+import type { Dashboard, SiteSettings, UpdateMode } from '../shared/contracts.ts';
+import { isZip, uploadSchema } from '../shared/uploads.ts';
 
 export function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -16,13 +17,8 @@ export function formatBytes(bytes: number) {
 }
 
 export function uploadError(files: File[], mode: UpdateMode) {
-  if (!files.length) return 'Choose at least one file to upload.';
-  const zips = files.filter(file => file.name.toLowerCase().endsWith('.zip'));
-  if (mode === 'merge' && (zips.length !== 1 || files.length !== 1)) return 'Choose one ZIP to merge.';
-  if (mode === 'add' && zips.length) return 'Choose individual files to add, or switch to Merge ZIP.';
-  if (zips.length && files.length > 1) return 'Upload a ZIP on its own.';
-  if (files.reduce((total, file) => total + file.size, 0) > uploadLimit) return 'The upload exceeds 128 MiB.';
-  return '';
+  const parsed = uploadSchema.safeParse({ mode, files: files.map(file => ({ name: file.name, bytes: file.size })) });
+  return parsed.success ? '' : parsed.error.issues[0].message;
 }
 
 export function FilePicker({ files, onChange, busy = false, compact = false }: {
@@ -44,7 +40,7 @@ export function FilePicker({ files, onChange, busy = false, compact = false }: {
     </FileInputDropzone>
     {files.length > 0 && <FileInputList className="file-list" aria-label="Selected files" render={<ul />}>
       <FileInputItem render={<li />}>{({ file }) => <>
-        {file.name.toLowerCase().endsWith('.zip') ? <FileArchive size={17} aria-hidden="true" /> : <File size={17} aria-hidden="true" />}
+        {isZip(file.name) ? <FileArchive size={17} aria-hidden="true" /> : <File size={17} aria-hidden="true" />}
         <span className="file-name" title={file.name}>{file.name}</span><span className="muted file-size">{formatBytes(file.size)}</span>
         <FileInputItemRemove className="icon-button"><X size={16} aria-hidden="true" /></FileInputItemRemove>
       </>}</FileInputItem>

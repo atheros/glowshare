@@ -5,7 +5,7 @@ import { Input, InputGroup } from '@ui-sdk/react/input';
 import { createToaster, Toast, ToastRegion, ToastTitle } from '@ui-sdk/react/toast';
 import { ArrowUpRight, Check, ChevronDown, CircleAlert, Clock3, Copy, Globe2, Layers3, LockKeyhole, LogOut, Upload, Zap } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { defaultSiteSecurity, expiryWarningMs, maxSlugLength, slugPattern, type Dashboard, type Site, type SiteSettings } from '../shared/contracts.ts';
+import { defaultSiteSecurity, expiryWarningMs, maxSlugLength, okSchema, publishSlugSchema, type Dashboard, type Site, type SiteSettings } from '../shared/contracts.ts';
 import { api, errorMessage, RequestError, upload } from './api.ts';
 import { Brand } from './brand.tsx';
 import { AccessFields, FilePicker, formatBytes, settingsFromForm, uploadError, UploadProgress } from './fields.tsx';
@@ -19,21 +19,21 @@ function PublishForm({ dashboard, published, signedOut }: { dashboard: Dashboard
   const [error, setError] = useState('');
   const [progress, setProgress] = useState<number | null>(null);
   const busy = progress !== null;
-  const path = slug.trim();
+  const parsedSlug = publishSlugSchema.safeParse(slug);
 
   async function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const problem = uploadError(files, 'replace');
     if (problem) return setError(problem);
-    if (path && !slugPattern.test(path)) return setError('Use lowercase letters, numbers and single hyphens in the site URL.');
+    if (!parsedSlug.success) return setError(parsedSlug.error.issues[0].message);
     setError('');
     setProgress(0);
     const form = new FormData();
-    form.set('slug', path);
+    if (parsedSlug.data) form.set('slug', parsedSlug.data);
     form.set('settings', JSON.stringify(settingsFromForm(event.currentTarget, settings)));
     form.set('security', JSON.stringify(securityFromForm(event.currentTarget)));
     for (const file of files) form.append('files', file);
-    try { published(await upload<Site>('/sites', form, setProgress)); }
+    try { published(await upload('/sites', form, setProgress)); }
     catch (error) {
       if (error instanceof RequestError && error.status === 401) signedOut();
       else setError(errorMessage(error));
@@ -50,7 +50,7 @@ function PublishForm({ dashboard, published, signedOut }: { dashboard: Dashboard
             <FieldLabel className="field-label">Link slug <span className="optional">Optional</span></FieldLabel>
             <InputGroup className="slug-input"><span aria-hidden="true">/s/</span><Input value={slug} onValueChange={next => { setSlug(next); setError(''); }}
               placeholder="my-site" maxLength={maxSlugLength} autoCapitalize="none" spellCheck={false} /></InputGroup>
-            <FieldDescription className="field-help">{path && slugPattern.test(path) ? `${dashboard.siteOrigin}/s/${path}/` : 'Leave blank to generate a link.'}</FieldDescription>
+            <FieldDescription className="field-help">{parsedSlug.success && parsedSlug.data ? `${dashboard.siteOrigin}/s/${parsedSlug.data}/` : 'Leave blank to generate a link.'}</FieldDescription>
           </Field>
           <AccessFields dashboard={dashboard} value={settings} onChange={setSettings} busy={busy} />
           <Collapsible className="publish-security" disabled={busy}>
@@ -155,7 +155,7 @@ export default function Workspace({ initial, signedOut }: { initial: Dashboard; 
 
   async function signOut() {
     setSigningOut(true);
-    try { await api('/logout', 'POST'); signedOut(); }
+    try { await api('/logout', okSchema, 'POST'); signedOut(); }
     catch (error) {
       if (error instanceof RequestError && error.status === 401) signedOut();
       else notify(errorMessage(error), 'error');

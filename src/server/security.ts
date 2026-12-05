@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { parse, type DefaultTreeAdapterTypes } from 'parse5';
 import { z } from 'zod';
-import { defaultSiteSecurity, securityModes, type SiteSecurity } from '../shared/contracts.ts';
+import { defaultSiteSecurity, siteSecuritySchema, type SiteSecurity } from '../shared/contracts.ts';
 import { PublishError } from './files.ts';
 
 export const legacySiteSecurity: SiteSecurity = { ...defaultSiteSecurity, mode: 'report-only' };
@@ -9,26 +9,26 @@ export const maxHashedHtmlBytes = 4 * 1024 ** 2;
 const maxInlineBlocks = 48;
 const exactOrigin = /^(?:https|wss):\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::[0-9]{1,5})?\/?$/i;
 const policySchema = z.strictObject({
-  mode: z.enum(securityModes),
-  connections: z.array(z.string().trim().min(1).max(268)).max(12),
-  webAssembly: z.boolean(),
+  ...siteSecuritySchema.shape,
   javaScriptEvaluation: z.boolean().default(false),
-  crossOriginIsolation: z.boolean(),
+}).transform(({ connections: entries, ...policy }, ctx) => {
+  const connections = new Set<string>();
+  for (const entry of entries) {
+    const url = exactOrigin.test(entry) ? URL.parse(entry) : null;
+    if (!url || url.port === '0') {
+      ctx.addIssue({ code: 'custom', message: 'Enter one HTTPS or WSS origin per line, with no paths, credentials, or wildcards.' });
+      return z.NEVER;
+    }
+    connections.add(url.origin);
+  }
+  return { ...policy, connections: [...connections], webAssembly: policy.webAssembly || policy.javaScriptEvaluation };
 });
 
 export function parseSiteSecurity(input: unknown): SiteSecurity {
   const parsed = policySchema.safeParse(input);
-  if (!parsed.success) throw new PublishError('Check the security options and use up to 12 connection origins.');
-  const connections = new Set<string>();
-  for (const entry of parsed.data.connections) {
-    const url = exactOrigin.test(entry) ? URL.parse(entry) : null;
-    if (!url || url.port === '0') {
-      throw new PublishError('Enter one HTTPS or WSS origin per line, with no paths, credentials, or wildcards.');
-    }
-    connections.add(url.origin);
-  }
-  const { javaScriptEvaluation, webAssembly } = parsed.data;
-  return { ...parsed.data, connections: [...connections], webAssembly: webAssembly || javaScriptEvaluation };
+  if (parsed.success) return parsed.data;
+  const issue = parsed.error.issues[0];
+  throw new PublishError(issue.code === 'custom' ? issue.message : 'Check the security options and use up to 12 connection origins.');
 }
 
 function inlineHashes(html: Buffer) {

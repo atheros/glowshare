@@ -183,6 +183,15 @@ test('protects the admin, recovers from a connection error, and signs in and out
   expect((await page.request.get(`${adminUrl}/api/dashboard`)).status()).toBe(401);
 });
 
+test('recovers when the dashboard API returns an invalid success response', async ({ page, server }) => {
+  await signIn(page, server.admin);
+  await page.route('**/api/dashboard', route => route.fulfill({ json: { admin: server.admin.username, sites: null } }), { times: 1 });
+  await page.reload();
+  await expect(page.getByRole('alert')).toHaveText('Could not connect to the workspace.');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(dashboard(page)).toBeVisible();
+});
+
 test('bounds concurrent password checks and shares a check across matching requests', async () => {
   const verify = createAuthenticator({ alice: await hash('correct password', 4) });
   const first = verify('alice', 'correct password');

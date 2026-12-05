@@ -25,7 +25,7 @@ test('recognizes IPv4 and IPv6 loopback addresses without exempting a forwarded 
 });
 
 test('a loopback proxy still limits visitors by the last forwarded address and IPv6 subnet', async () => {
-  const config = readConfig({ QP_TRUST_PROXY: 'true' });
+  const config = readConfig({ GS_TRUST_PROXY: 'true' });
   const storage = new Storage(config.dataDir, config.siteOrigin.origin);
   const app = createApp(config, { admins: {}, viewers: {}, publishers: {}, defaultViewers: [] }, storage);
   const login = (forwardedFor: string) => app.request(
@@ -72,7 +72,7 @@ test('direct localhost requests can exceed the sign-in rate limit and still requ
 });
 
 test('a public origin limits direct clients and loopback peers when proxy trust is off', async () => {
-  const config = readConfig({ QP_ADMIN_ORIGIN: 'https://publish.example.test' });
+  const config = readConfig({ GS_ADMIN_ORIGIN: 'https://publish.example.test' });
   const storage = new Storage(config.dataDir, config.siteOrigin.origin);
   const app = createApp(config, { admins: {}, viewers: {}, publishers: {}, defaultViewers: [] }, storage);
   for (const remoteAddress of ['192.0.2.1', '127.0.0.1']) {

@@ -7,7 +7,7 @@ RUN npm run build
 
 FROM node:24-bookworm-slim
 WORKDIR /app
-ENV NODE_ENV=production QP_BIND=0.0.0.0 QP_DATA_DIR=/data/sites QP_AUTH_FILE=/config/auth.json
+ENV NODE_ENV=production HOST=0.0.0.0 GS_DATA_DIR=/data/sites GS_AUTH_FILE=/config/auth.json
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && mkdir -p /data/sites && chown -R node:node /data
 COPY --from=build /app/dist ./dist

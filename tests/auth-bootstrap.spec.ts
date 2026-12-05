@@ -11,10 +11,10 @@ test('bootstraps an admin who can sign in and keeps the saved account on restart
   const password = 'test bootstrap password';
   const passwordHash = await hash(password, 4);
   const config = readConfig({
-    QP_AUTH_FILE: testInfo.outputPath('accounts', 'auth.json'),
-    QP_DATA_DIR: testInfo.outputPath('sites'),
-    QP_BOOTSTRAP_ADMIN_USERNAME: username,
-    QP_BOOTSTRAP_ADMIN_PASSWORD_HASH: passwordHash,
+    GS_AUTH_FILE: testInfo.outputPath('accounts', 'auth.json'),
+    GS_DATA_DIR: testInfo.outputPath('sites'),
+    GS_BOOTSTRAP_ADMIN_USERNAME: username,
+    GS_BOOTSTRAP_ADMIN_PASSWORD_HASH: passwordHash,
   });
   const auth = await loadAuth(config.authFile, config.bootstrapAdmin);
   const saved = await readFile(config.authFile, 'utf8');
@@ -40,10 +40,10 @@ test('bootstraps an admin who can sign in and keeps the saved account on restart
 test('requires a username and bcrypt hash to initialize a missing auth file', async ({}, testInfo) => {
   const authFile = testInfo.outputPath('auth.json');
   await expect(loadAuth(authFile)).rejects.toThrow('Auth configuration missing');
-  await expect(loadAuth(authFile, { username: 'admin' })).rejects.toThrow('QP_BOOTSTRAP_ADMIN_PASSWORD_HASH');
+  await expect(loadAuth(authFile, { username: 'admin' })).rejects.toThrow('GS_BOOTSTRAP_ADMIN_PASSWORD_HASH');
   await expect(loadAuth(authFile, { username: 'admin', passwordHash: 'plaintext' })).rejects.toThrow('bcrypt hash');
   await expect(loadAuth(authFile, { username: 'invalid name', passwordHash: await hash('test password', 4) }))
-    .rejects.toThrow('QP_BOOTSTRAP_ADMIN_USERNAME');
+    .rejects.toThrow('GS_BOOTSTRAP_ADMIN_USERNAME');
   await expect(readFile(authFile, 'utf8')).rejects.toHaveProperty('code', 'ENOENT');
 });
 

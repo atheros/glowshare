@@ -7,7 +7,7 @@ import { getCookie, setCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
 import { contentType, lookup } from 'mime-types';
 import { z } from 'zod';
-import { defaultSiteSecurity, maxSlugLength, slugPattern, uploadLimit } from '../shared/contracts.ts';
+import { defaultSiteSecurity, publishSlugSchema, siteSettingsSchema, siteSlugSchema, updateModeSchema, uploadLimit } from '../shared/contracts.ts';
 import { AuthenticationBusyError, basicCredentials, createAuthenticator, Sessions, type AuthConfig } from './auth.ts';
 import type { readConfig } from './config.ts';
 import { PublishError, safePath } from './files.ts';
@@ -22,13 +22,8 @@ type AppEnv = {
   Variables: { admin: string; publisher: string; rateClient: string | null };
 };
 
-const settingsSchema = z.strictObject({
-  viewers: z.array(z.string()).nullable(),
-  publishers: z.array(z.string()),
-  expiresAt: z.iso.datetime().nullable(),
-});
 const loginSchema = z.strictObject({ username: z.string().min(1).max(64), password: z.string().min(1).max(72) });
-const updateMode = z.enum(['add', 'merge', 'replace']);
+const assetNameSchema = z.string().regex(/^[\w.-]+\.(?:css|js|woff2?)$/);
 const formLimit = bodyLimit({ maxSize: uploadLimit + 1024 ** 2, onError: c => c.json({ error: 'The upload exceeds 128 MiB.' }, 413) });
 const smallBody = bodyLimit({ maxSize: 32_768, onError: c => c.json({ error: 'The request is too large.' }, 413) });
 
@@ -71,16 +66,19 @@ export function createApp(config: Config, auth: AuthConfig, storage: Storage) {
     finally { uploadInProgress = false; }
   });
 
+  const settingsSchema = siteSettingsSchema
+    .refine(({ viewers }) => !viewers?.some(name => !Object.hasOwn(auth.viewers, name)), 'One selected viewer is no longer configured.')
+    .refine(({ publishers }) => !publishers.some(name => !Object.hasOwn(auth.publishers, name)), 'One selected publisher is no longer configured.')
+    .refine(({ expiresAt }) => !expiresAt || Date.parse(expiresAt) > Date.now(), 'Choose an expiry time in the future.')
+    .transform(({ viewers, publishers, expiresAt }) => ({
+      viewers: viewers === null ? null : [...new Set(viewers)], publishers: [...new Set(publishers)], expiresAt,
+    }));
+
   function settings(input: unknown) {
     const parsed = settingsSchema.safeParse(input);
-    if (!parsed.success) throw new PublishError('Check the access settings and expiry time.');
-    const viewers = parsed.data.viewers === null ? null : [...new Set(parsed.data.viewers)];
-    const publishers = [...new Set(parsed.data.publishers)];
-    if (viewers?.some(name => !Object.hasOwn(auth.viewers, name))) throw new PublishError('One selected viewer is no longer configured.');
-    if (publishers.some(name => !Object.hasOwn(auth.publishers, name))) throw new PublishError('One selected publisher is no longer configured.');
-    const expiresAt = parsed.data.expiresAt;
-    if (expiresAt && Date.parse(expiresAt) <= Date.now()) throw new PublishError('Choose an expiry time in the future.');
-    return { viewers, publishers, expiresAt };
+    if (parsed.success) return parsed.data;
+    const issue = parsed.error.issues[0];
+    throw new PublishError(issue.code === 'custom' ? issue.message : 'Check the access settings and expiry time.');
   }
 
   app.onError((error, c) => {
@@ -130,7 +128,7 @@ export function createApp(config: Config, auth: AuthConfig, storage: Storage) {
 
   async function serveSite(c: Context<AppEnv>, pathname: string) {
     const [, , id, ...segments] = pathname.split('/');
-    if (id.length > maxSlugLength || !slugPattern.test(id)) return c.notFound();
+    if (!siteSlugSchema.safeParse(id).success) return c.notFound();
     const trailingSlash = pathname.endsWith('/');
     if (trailingSlash) segments.pop();
     let path = '';
@@ -214,11 +212,11 @@ export function createApp(config: Config, auth: AuthConfig, storage: Storage) {
   }));
   app.post('/api/sites', limitUploads, formLimit, async c => {
     const { form, uploads } = await uploadForm(c);
-    const id = String(form.get('slug') ?? '').trim();
-    if (id && (id.length > maxSlugLength || !slugPattern.test(id))) throw new PublishError('Use lowercase letters, numbers and single hyphens in the site URL.');
+    const id = publishSlugSchema.safeParse(form.get('slug') ?? '');
+    if (!id.success) throw new PublishError(id.error.issues[0].message);
     const security = form.has('security') ? parseSiteSecurity(parseJson(String(form.get('security')))) : defaultSiteSecurity;
     const access = settings(parseJson(String(form.get('settings'))));
-    const site = await storage.publish({ id: id || undefined, settings: { ...access, security }, mode: 'replace', uploads });
+    const site = await storage.publish({ id: id.data, settings: { ...access, security }, mode: 'replace', uploads });
     return c.json(site, 201);
   });
   app.patch('/api/sites/:id', smallBody, async c => c.json(await storage.changeSettings(c.req.param('id'), settings(parseJson(await c.req.text())))));
@@ -228,7 +226,7 @@ export function createApp(config: Config, auth: AuthConfig, storage: Storage) {
   });
   app.post('/api/sites/:id/files', limitUploads, formLimit, async c => {
     const { form, uploads } = await uploadForm(c);
-    const mode = updateMode.safeParse(form.get('mode'));
+    const mode = updateModeSchema.safeParse(form.get('mode'));
     if (!mode.success) throw new PublishError('Choose how to update the site.');
     return c.json(await storage.publish({ id: c.req.param('id'), mode: mode.data, uploads }));
   });
@@ -260,7 +258,7 @@ export function createApp(config: Config, auth: AuthConfig, storage: Storage) {
   });
   app.get('/assets/:name', async c => {
     const name = c.req.param('name');
-    if (!/^[\w.-]+\.(?:css|js|woff2?)$/.test(name)) return c.notFound();
+    if (!assetNameSchema.safeParse(name).success) return c.notFound();
     const file = await readFile(resolve('dist/assets', name)).catch(error => {
       if (error.code === 'ENOENT') return null;
       throw error;

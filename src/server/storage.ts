@@ -3,19 +3,24 @@ import { createWriteStream } from 'node:fs';
 import { cp, mkdir, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { defaultSiteSecurity, type Site, type SiteSecurity, type SiteSettings, type UpdateMode } from '../shared/contracts.ts';
-import { inventory, PublishError, withFiles, type SiteFile, type Upload } from './files.ts';
+import { z } from 'zod';
+import { defaultSiteSecurity, siteSecuritySchema, siteSettingsSchema, siteSlugSchema, type Site, type SiteSecurity, type SiteSettings, type UpdateMode } from '../shared/contracts.ts';
+import { inventory, PublishError, siteFileSchema, withFiles, type Upload } from './files.ts';
 import { legacySiteSecurity } from './security.ts';
 
-interface StoredSite extends SiteSettings {
-  id: string;
-  revision: string;
-  entry: string;
-  files: SiteFile[];
-  bytes: number;
-  updatedAt: string;
-  security: SiteSecurity;
-}
+const storedSiteSchema = z.object({
+  ...siteSettingsSchema.shape,
+  id: siteSlugSchema,
+  revision: z.uuid(),
+  entry: siteFileSchema.shape.path,
+  files: z.array(siteFileSchema),
+  bytes: z.int().nonnegative(),
+  updatedAt: z.iso.datetime(),
+  security: siteSecuritySchema.partial().nullish()
+    .transform(security => security ? { ...defaultSiteSecurity, ...security } : legacySiteSecurity),
+});
+const siteIndexSchema = z.array(storedSiteSchema);
+type StoredSite = z.infer<typeof storedSiteSchema>;
 
 const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
 function generateId() {
@@ -42,8 +47,8 @@ export class Storage {
   async initialize() {
     await mkdir(this.revisions, { recursive: true });
     try {
-      const stored: (Omit<StoredSite, 'security'> & { security?: Partial<SiteSecurity> })[] = JSON.parse(await readFile(this.index, 'utf8'));
-      this.sites = new Map(stored.map(site => [site.id, { ...site, security: site.security ? { ...defaultSiteSecurity, ...site.security } : legacySiteSecurity }]));
+      const stored = siteIndexSchema.parse(JSON.parse(await readFile(this.index, 'utf8')));
+      this.sites = new Map(stored.map(site => [site.id, site]));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }

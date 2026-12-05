@@ -6,6 +6,7 @@ import { z } from 'zod';
 
 const name = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/);
 const hash = z.string().regex(/^\$2[aby]\$(?:0[4-9]|1[0-4])\$[./A-Za-z0-9]{53}$/);
+const bootstrapAdminSchema = z.object({ username: name, passwordHash: hash });
 const accounts = z.record(name, hash);
 const authSchema = z.strictObject({
   admins: accounts,
@@ -39,14 +40,15 @@ export async function loadAuth(path: string, bootstrapAdmin?: { username?: strin
   });
   if (raw !== undefined) return authSchema.parse(JSON.parse(raw));
 
-  const { username, passwordHash } = bootstrapAdmin ?? {};
-  if (username === undefined && passwordHash === undefined) {
+  if (bootstrapAdmin?.username === undefined && bootstrapAdmin?.passwordHash === undefined) {
     throw new Error(`Auth configuration missing at ${path}. Run npm run setup or configure admin bootstrap.`);
   }
-  if (!username || !passwordHash || !name.safeParse(username).success || !hash.safeParse(passwordHash).success) {
-    throw new Error('Set QP_BOOTSTRAP_ADMIN_USERNAME to a valid account name and QP_BOOTSTRAP_ADMIN_PASSWORD_HASH to a bcrypt hash with cost 04–14.');
+  const parsed = bootstrapAdminSchema.safeParse(bootstrapAdmin);
+  if (!parsed.success) {
+    throw new Error('Set GS_BOOTSTRAP_ADMIN_USERNAME to a valid account name and GS_BOOTSTRAP_ADMIN_PASSWORD_HASH to a bcrypt hash with cost 04–14.');
   }
 
+  const { username, passwordHash } = parsed.data;
   const config: AuthConfig = { admins: { [username]: passwordHash }, viewers: {}, defaultViewers: [], publishers: {} };
   try {
     await createAuthFile(path, config);

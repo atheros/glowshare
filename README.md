@@ -27,7 +27,7 @@ Open [http://localhost:4521](http://localhost:4521) and sign in as `admin`. Uplo
 
 For ZIP uploads, put `index.html` at the root or inside a single wrapper directory. Use relative asset URLs so the build works under its assigned path. Only upload trusted builds on a shared origin. Their JavaScript can make requests with your dashboard session. [Static file requirements](docs/operations.md#static-files)
 
-Set `QP_MCP_DISABLED=true` in `.env` to turn off MCP, then restart GlowShare.
+Set `GS_MCP_DISABLED=true` in `.env` to turn off MCP, then restart GlowShare.
 
 ## Deploy with Docker
 
@@ -42,7 +42,7 @@ cp .env.example .env.docker
 docker build -t glowshare:0.1.0 .
 ```
 
-Edit `.env.docker` and set `QP_ADMIN_ORIGIN` to your HTTPS origin, such as `https://publish.example.com`. Share links use that origin by default. To serve them separately, set `QP_SITE_ORIGIN` and route that hostname to the same container. Keep the existing `QP_SITE_ORIGIN` if you need previously shared links to keep working. Set `QP_MCP_DISABLED=true` to disable MCP. [Proxy and rate limit settings](docs/operations.md#rate-limits)
+Edit `.env.docker` and set `GS_ADMIN_ORIGIN` to your HTTPS origin, such as `https://publish.example.com`. Share links use that origin by default. To serve them separately, set `GS_SITE_ORIGIN` and route that hostname to the same container. Keep the existing `GS_SITE_ORIGIN` if you need previously shared links to keep working. Set `GS_MCP_DISABLED=true` to disable MCP. [Proxy and rate limit settings](docs/operations.md#rate-limits)
 
 ### 2. Generate accounts
 
@@ -53,7 +53,7 @@ Run the setup command once on a fresh deployment and save the passwords it print
 ```sh
 docker run --rm --env-file .env.docker \
   --mount type=volume,source=glowshare-auth,target=/data \
-  --env QP_AUTH_FILE=/data/auth.json \
+  --env GS_AUTH_FILE=/data/auth.json \
   glowshare:0.1.0 npm run setup
 ```
 

@@ -2,9 +2,18 @@ import { Readable } from 'node:stream';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
-import { maxSlugLength, mcpUploadLimit, slugPattern } from '../shared/contracts.ts';
+import { mcpUploadLimit, siteSlugSchema, updateModeSchema } from '../shared/contracts.ts';
 import { PublishError } from './files.ts';
 import type { Storage } from './storage.ts';
+
+const fileContentSchema = z.string().transform((value, ctx) => {
+  const bytes = Buffer.from(value, 'base64');
+  if (bytes.toString('base64') !== value) {
+    ctx.addIssue({ code: 'custom', message: 'Supply each file as standard padded Base64.' });
+    return z.NEVER;
+  }
+  return bytes;
+});
 
 export async function handleMcp(request: Request, name: string, storage: Storage) {
   const server = new McpServer({ name: 'glowshare', version: '0.1.0' });
@@ -22,8 +31,8 @@ export async function handleMcp(request: Request, name: string, storage: Storage
   server.registerTool('publish_files', {
     description: 'Add individual files, merge a ZIP, or replace a granted site. Supply file data as Base64.',
     inputSchema: {
-      siteId: z.string().max(maxSlugLength).regex(slugPattern),
-      mode: z.enum(['add', 'merge', 'replace']),
+      siteId: siteSlugSchema,
+      mode: updateModeSchema,
       files: z.array(z.object({ name: z.string().min(1).max(600), base64: z.string().max(maxBase64Length) })).min(1).max(1000),
     },
   }, async ({ siteId, mode, files }) => {
@@ -31,8 +40,9 @@ export async function handleMcp(request: Request, name: string, storage: Storage
       if (!storage.find(siteId)?.publishers.includes(name)) throw new PublishError('You cannot publish to this site.', 403);
       let total = 0;
       const uploads = files.map(({ name, base64 }) => {
-        const bytes = Buffer.from(base64, 'base64');
-        if (bytes.toString('base64') !== base64) throw new PublishError('Supply each file as standard padded Base64.');
+        const content = fileContentSchema.safeParse(base64);
+        if (!content.success) throw new PublishError(content.error.issues[0].message);
+        const bytes = content.data;
         total += bytes.length;
         if (total > mcpUploadLimit) throw new PublishError('MCP uploads are limited to 16 MiB.');
         return { name, bytes: bytes.length, open: async () => Readable.from(bytes) };

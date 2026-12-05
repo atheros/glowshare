@@ -5,7 +5,7 @@ import { Radio, RadioGroup, RadioIndicator } from '@ui-sdk/react/radio';
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs';
 import { FolderOpen, Settings2, ShieldCheck, Trash2, X } from 'lucide-react';
 import { useId, useRef, useState, type FormEvent } from 'react';
-import type { Dashboard, Site, SiteSettings, UpdateMode } from '../shared/contracts.ts';
+import { emptyResponseSchema, siteSchema, type Dashboard, type Site, type SiteSettings, type UpdateMode } from '../shared/contracts.ts';
 import { api, errorMessage, RequestError, upload } from './api.ts';
 import { AccessFields, FilePicker, settingsFromForm, uploadError, UploadProgress } from './fields.tsx';
 import { SecurityFields, securityFromForm } from './security.tsx';
@@ -76,7 +76,7 @@ function ManagementForms({ site, dashboard, busy, setBusy, saved, deleted, signe
     form.set('mode', mode);
     for (const file of files) form.append('files', file);
     setProgress(0);
-    await perform(async () => { saved(await upload<Site>(`${path}/files`, form, setProgress), `Updated ${site.id}. Its URL is unchanged.`); });
+    await perform(async () => { saved(await upload(`${path}/files`, form, setProgress), `Updated ${site.id}. Its URL is unchanged.`); });
   }
 
   return <Tabs defaultValue="settings" onValueChange={() => setError('')}>
@@ -89,7 +89,7 @@ function ManagementForms({ site, dashboard, busy, setBusy, saved, deleted, signe
       <form onSubmit={event => {
         event.preventDefault();
         const nextSettings = settingsFromForm(event.currentTarget, settings);
-        void perform(async () => { saved(await api<Site>(path, 'PATCH', nextSettings), `Saved settings for ${site.id}.`); });
+        void perform(async () => { saved(await api(path, siteSchema, 'PATCH', nextSettings), `Saved settings for ${site.id}.`); });
       }}>
         <AccessFields dashboard={dashboard} value={settings} onChange={setSettings} busy={busy} />
         {error && <p className="error" role="alert">{error}</p>}
@@ -104,7 +104,7 @@ function ManagementForms({ site, dashboard, busy, setBusy, saved, deleted, signe
                 <div className="actions right">
                   <AlertDialogClose className="button secondary" ref={keepSite} disabled={busy}>Keep site</AlertDialogClose>
                   <Button className="button danger" disabled={busy} data-agent-confirm={`Permanently delete ${site.id} and all of its files.`}
-                    onClick={() => perform(async () => { await api(path, 'DELETE'); deleted(site); }, setDeleteError)}>
+                    onClick={() => perform(async () => { await api(path, emptyResponseSchema, 'DELETE'); deleted(site); }, setDeleteError)}>
                     {busy ? 'Deleting…' : 'Delete permanently'}
                   </Button>
                 </div>
@@ -119,7 +119,7 @@ function ManagementForms({ site, dashboard, busy, setBusy, saved, deleted, signe
       <form onSubmit={event => {
         event.preventDefault();
         const security = securityFromForm(event.currentTarget);
-        void perform(async () => { saved(await api<Site>(`${path}/security`, 'PATCH', security), `Saved security for ${site.id}.`); });
+        void perform(async () => { saved(await api(`${path}/security`, siteSchema, 'PATCH', security), `Saved security for ${site.id}.`); });
       }}>
         <SecurityFields value={site.security} busy={busy} />
         {error && <p className="error" role="alert">{error}</p>}
