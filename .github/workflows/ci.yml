@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-types:
+    name: Lint and type-check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npx tsc --noEmit
+
+  playwright:
+    name: Playwright
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Run Playwright suite
+        id: tests
+        run: npx playwright test
+      - name: Upload failure traces
+        if: ${{ failure() && steps.tests.outcome == 'failure' }}
+        uses: actions/upload-artifact@v5
+        with:
+          name: playwright-traces
+          path: test-results/**/trace.zip
+          if-no-files-found: ignore
+          retention-days: 7
+
+  docker-smoke:
+    name: Docker smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GS_ADMIN_ORIGIN: http://127.0.0.1:4521
+      GS_AUTH_FILE: /data/auth.json
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build production image
+        run: docker build --tag glowshare:ci .
+      - name: Start container and test publishing
+        id: smoke
+        shell: bash
+        run: |
+          docker volume create glowshare-ci-data
+          volume=type=volume,source=glowshare-ci-data,target=/data
+          setup_output=$(docker run --rm --mount "$volume" \
+            --env GS_ADMIN_ORIGIN --env GS_AUTH_FILE glowshare:ci npm run setup)
+          docker run --detach --name glowshare-ci --mount "$volume" \
+            --publish 127.0.0.1:4521:4521 \
+            --env GS_ADMIN_ORIGIN --env GS_AUTH_FILE glowshare:ci
+          printf '%s\n' "$setup_output" | node tests/docker-smoke.ts
+      - name: Show container logs on failure
+        if: ${{ failure() && steps.smoke.outcome == 'failure' }}
+        run: docker logs glowshare-ci || true
+      - name: Remove container and volume
+        if: ${{ always() }}
+        run: |
+          docker rm --force glowshare-ci || true
+          docker volume rm glowshare-ci-data || true
