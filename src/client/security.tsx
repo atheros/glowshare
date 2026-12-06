@@ -3,14 +3,17 @@ import { Radio, RadioGroup, RadioIndicator } from '@ui-sdk/react/radio';
 import { Textarea } from '@ui-sdk/react/textarea';
 import { useId, useState } from 'react';
 import type { SiteSecurity } from '../shared/contracts.ts';
+import { RequestError } from './api.ts';
 import { CheckField } from './fields.tsx';
 
 export function securityFromForm(form: HTMLFormElement): SiteSecurity {
   const fields = new FormData(form);
+  const connections = fields.get('connections') ?? '';
+  if (typeof connections !== 'string') throw new RequestError('Allowed connections must be text.', 400);
   const javaScriptEvaluation = fields.has('javascript-evaluation');
   return {
     mode: fields.get('security-mode') === 'report-only' ? 'report-only' : 'enforce',
-    connections: String(fields.get('connections') ?? '').split(/\r?\n/).map(line => line.trim()).filter(Boolean),
+    connections: connections.split(/\r?\n/).map(line => line.trim()).filter(Boolean),
     webAssembly: fields.has('web-assembly') || javaScriptEvaluation,
     javaScriptEvaluation,
     crossOriginIsolation: fields.has('cross-origin-isolation'),

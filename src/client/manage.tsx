@@ -18,7 +18,7 @@ const modes = [
 
 type ManageSiteProps = {
   site: Site; dashboard: Dashboard;
-  saved(site: Site, message: string): void; deleted(site: Site): void; signedOut(): void;
+  saved: (site: Site, message: string) => void; deleted: (site: Site) => void; signedOut: () => void;
 };
 
 export function ManageSite({ site, dashboard, saved, deleted, signedOut }: ManageSiteProps) {
@@ -42,7 +42,7 @@ export function ManageSite({ site, dashboard, saved, deleted, signedOut }: Manag
 }
 
 function ManagementForms({ site, dashboard, busy, setBusy, saved, deleted, signedOut }: ManageSiteProps & {
-  busy: boolean; setBusy(busy: boolean): void;
+  busy: boolean; setBusy: (busy: boolean) => void;
 }) {
   const keepSite = useRef<HTMLButtonElement>(null);
   const updateLabel = useId();
@@ -68,15 +68,17 @@ function ManagementForms({ site, dashboard, busy, setBusy, saved, deleted, signe
     }
   }
 
-  async function updateFiles(event: FormEvent) {
+  function updateFiles(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const problem = uploadError(files, mode);
-    if (problem) return setError(problem);
-    const form = new FormData();
-    form.set('mode', mode);
-    for (const file of files) form.append('files', file);
-    setProgress(0);
-    await perform(async () => { saved(await upload(`${path}/files`, form, setProgress), `Updated ${site.id}. Its URL is unchanged.`); });
+    void perform(async () => {
+      const problem = uploadError(files, mode);
+      if (problem) return setError(problem);
+      const form = new FormData();
+      form.set('mode', mode);
+      for (const file of files) form.append('files', file);
+      setProgress(0);
+      saved(await upload(`${path}/files`, form, setProgress), `Updated ${site.id}. Its URL is unchanged.`);
+    });
   }
 
   return <Tabs defaultValue="settings" onValueChange={() => setError('')}>
@@ -88,8 +90,11 @@ function ManagementForms({ site, dashboard, busy, setBusy, saved, deleted, signe
     <TabsPanel className="dialog-body" value="settings" keepMounted>
       <form onSubmit={event => {
         event.preventDefault();
-        const nextSettings = settingsFromForm(event.currentTarget, settings);
-        void perform(async () => { saved(await api(path, siteSchema, 'PATCH', nextSettings), `Saved settings for ${site.id}.`); });
+        const form = event.currentTarget;
+        void perform(async () => {
+          const nextSettings = settingsFromForm(form, settings);
+          saved(await api(path, siteSchema, 'PATCH', nextSettings), `Saved settings for ${site.id}.`);
+        });
       }}>
         <AccessFields dashboard={dashboard} value={settings} onChange={setSettings} busy={busy} />
         {error && <p className="error" role="alert">{error}</p>}
@@ -118,8 +123,11 @@ function ManagementForms({ site, dashboard, busy, setBusy, saved, deleted, signe
     <TabsPanel className="dialog-body" value="security" keepMounted>
       <form onSubmit={event => {
         event.preventDefault();
-        const security = securityFromForm(event.currentTarget);
-        void perform(async () => { saved(await api(`${path}/security`, siteSchema, 'PATCH', security), `Saved security for ${site.id}.`); });
+        const form = event.currentTarget;
+        void perform(async () => {
+          const security = securityFromForm(form);
+          saved(await api(`${path}/security`, siteSchema, 'PATCH', security), `Saved security for ${site.id}.`);
+        });
       }}>
         <SecurityFields value={site.security} busy={busy} />
         {error && <p className="error" role="alert">{error}</p>}

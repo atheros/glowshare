@@ -6,6 +6,7 @@ import { loadAuth } from '../src/server/auth.ts';
 import { readConfig } from '../src/server/config.ts';
 import { Storage } from '../src/server/storage.ts';
 
+// oxlint-disable-next-line eslint/no-empty-pattern -- Playwright passes testInfo after the fixtures object.
 test('bootstraps an admin who can sign in and keeps the saved account on restart', async ({}, testInfo) => {
   const username = 'deploy-admin';
   const password = 'test bootstrap password';
@@ -37,6 +38,7 @@ test('bootstraps an admin who can sign in and keeps the saved account on restart
   expect(await readFile(config.authFile, 'utf8')).toBe(saved);
 });
 
+// oxlint-disable-next-line eslint/no-empty-pattern -- Playwright passes testInfo after the fixtures object.
 test('requires a username and bcrypt hash to initialize a missing auth file', async ({}, testInfo) => {
   const authFile = testInfo.outputPath('auth.json');
   await expect(loadAuth(authFile)).rejects.toThrow('Auth configuration missing');
@@ -47,6 +49,7 @@ test('requires a username and bcrypt hash to initialize a missing auth file', as
   await expect(readFile(authFile, 'utf8')).rejects.toHaveProperty('code', 'ENOENT');
 });
 
+// oxlint-disable-next-line eslint/no-empty-pattern -- Playwright passes testInfo after the fixtures object.
 test('concurrent first starts use the same saved account', async ({}, testInfo) => {
   const authFile = testInfo.outputPath('auth.json');
   const passwordHash = await hash('test password', 4);

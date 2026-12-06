@@ -27,7 +27,8 @@ const assetNameSchema = z.string().regex(/^[\w.-]+\.(?:css|js|woff2?)$/);
 const formLimit = bodyLimit({ maxSize: uploadLimit + 1024 ** 2, onError: c => c.json({ error: 'The upload exceeds 128 MiB.' }, 413) });
 const smallBody = bodyLimit({ maxSize: 32_768, onError: c => c.json({ error: 'The request is too large.' }, 413) });
 
-function parseJson(value: string) {
+function parseJson(value: string | File) {
+  if (typeof value !== 'string') throw new PublishError('The request contains invalid JSON.');
   try { return JSON.parse(value); }
   catch { throw new PublishError('The request contains invalid JSON.'); }
 }
@@ -214,8 +215,10 @@ export function createApp(config: Config, auth: AuthConfig, storage: Storage) {
     const { form, uploads } = await uploadForm(c);
     const id = publishSlugSchema.safeParse(form.get('slug') ?? '');
     if (!id.success) throw new PublishError(id.error.issues[0].message);
-    const security = form.has('security') ? parseSiteSecurity(parseJson(String(form.get('security')))) : defaultSiteSecurity;
-    const access = settings(parseJson(String(form.get('settings'))));
+    const securityField = form.get('security');
+    const security = securityField === null ? defaultSiteSecurity : parseSiteSecurity(parseJson(securityField));
+    const settingsField = form.get('settings');
+    const access = settings(settingsField === null ? null : parseJson(settingsField));
     const site = await storage.publish({ id: id.data, settings: { ...access, security }, mode: 'replace', uploads });
     return c.json(site, 201);
   });

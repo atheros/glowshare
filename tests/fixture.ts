@@ -19,6 +19,7 @@ function account(username: string) {
 }
 
 export const test = base.extend<{}, { server: Awaited<ReturnType<typeof makeServer>> }>({
+  // oxlint-disable-next-line eslint/no-empty-pattern -- This Playwright fixture has no fixture dependencies.
   server: [async ({}, use) => {
     const server = await makeServer();
     try { await server.start(); await use(server); }

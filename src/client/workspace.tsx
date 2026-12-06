@@ -12,7 +12,9 @@ import { AccessFields, FilePicker, formatBytes, settingsFromForm, uploadError, U
 import { ManageSite } from './manage.tsx';
 import { SecurityFields, securityFromForm } from './security.tsx';
 
-function PublishForm({ dashboard, published, signedOut }: { dashboard: Dashboard; published(site: Site): void; signedOut(): void }) {
+function PublishForm({ dashboard, published, signedOut }: {
+  dashboard: Dashboard; published: (site: Site) => void; signedOut: () => void;
+}) {
   const [settings, setSettings] = useState<SiteSettings>({ viewers: null, publishers: [], expiresAt: null });
   const [slug, setSlug] = useState('');
   const [files, setFiles] = useState<File[]>([]);
@@ -23,18 +25,19 @@ function PublishForm({ dashboard, published, signedOut }: { dashboard: Dashboard
 
   async function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const problem = uploadError(files, 'replace');
-    if (problem) return setError(problem);
-    if (!parsedSlug.success) return setError(parsedSlug.error.issues[0].message);
-    setError('');
-    setProgress(0);
-    const form = new FormData();
-    if (parsedSlug.data) form.set('slug', parsedSlug.data);
-    form.set('settings', JSON.stringify(settingsFromForm(event.currentTarget, settings)));
-    form.set('security', JSON.stringify(securityFromForm(event.currentTarget)));
-    for (const file of files) form.append('files', file);
-    try { published(await upload('/sites', form, setProgress)); }
-    catch (error) {
+    try {
+      const problem = uploadError(files, 'replace');
+      if (problem) return setError(problem);
+      if (!parsedSlug.success) return setError(parsedSlug.error.issues[0].message);
+      setError('');
+      const form = new FormData();
+      if (parsedSlug.data) form.set('slug', parsedSlug.data);
+      form.set('settings', JSON.stringify(settingsFromForm(event.currentTarget, settings)));
+      form.set('security', JSON.stringify(securityFromForm(event.currentTarget)));
+      for (const file of files) form.append('files', file);
+      setProgress(0);
+      published(await upload('/sites', form, setProgress));
+    } catch (error) {
       if (error instanceof RequestError && error.status === 401) signedOut();
       else setError(errorMessage(error));
     } finally { setProgress(null); }
@@ -42,7 +45,7 @@ function PublishForm({ dashboard, published, signedOut }: { dashboard: Dashboard
 
   return <section className="publish-card" aria-labelledby="publish-heading">
     <div className="card-heading"><div className="section-icon"><Upload size={19} /></div><div><h2 id="publish-heading">New publication</h2><p>Upload a prebuilt site or a single file.</p></div></div>
-    <form onSubmit={publish}>
+    <form onSubmit={event => { void publish(event); }}>
       <div className="publish-grid">
         <div><p className="field-label">Site files</p><FilePicker files={files} busy={busy} onChange={next => { setFiles(next); setError(''); }} /></div>
         <div className="publish-settings">
@@ -69,12 +72,12 @@ function PublishForm({ dashboard, published, signedOut }: { dashboard: Dashboard
   </section>;
 }
 
-function SiteRow({ site, dashboard, saved, deleted, signedOut, copied, copyLink }: {
-  site: Site; dashboard: Dashboard; saved(site: Site, message: string): void; deleted(site: Site): void;
-  signedOut(): void; copied: boolean; copyLink(): void;
+function SiteRow({ site, dashboard, now, saved, deleted, signedOut, copied, copyLink }: {
+  site: Site; dashboard: Dashboard; now: number; saved: (site: Site, message: string) => void; deleted: (site: Site) => void;
+  signedOut: () => void; copied: boolean; copyLink: () => Promise<void>;
 }) {
   const expires = site.expiresAt ? new Date(site.expiresAt) : null;
-  const soon = expires && expires.getTime() - Date.now() <= expiryWarningMs;
+  const soon = expires && expires.getTime() - now <= expiryWarningMs;
   const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const access = site.viewers === null ? 'Default access' : site.viewers.length ? `${site.viewers.length} ${site.viewers.length === 1 ? 'viewer' : 'viewers'}` : 'No viewers';
   return <li id={`site-${site.id}`} className="site-row">
@@ -101,31 +104,42 @@ function SiteRow({ site, dashboard, saved, deleted, signedOut, copied, copyLink 
   </li>;
 }
 
-export default function Workspace({ initial, signedOut }: { initial: Dashboard; signedOut(): void }) {
+export default function Workspace({ initial, signedOut }: { initial: Dashboard; signedOut: () => void }) {
   const [dashboard, setDashboard] = useState(initial);
-  const [publishKey, setPublishKey] = useState(0);
+  const [now, setNow] = useState(Date.now);
+  const [lastPublication, setLastPublication] = useState<{ key: number; siteId: string | null }>({ key: 0, siteId: null });
   const [toast] = useState(() => createToaster());
   const [copied, setCopied] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
-  const [highlight, setHighlight] = useState<string | null>(null);
   const copyTimer = useRef<number | undefined>(undefined);
   const sitesHeading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => () => window.clearTimeout(copyTimer.current), []);
   useEffect(() => () => { toast.dismiss(); }, [toast]);
   useEffect(() => {
-    if (!highlight) return;
-    document.getElementById(`site-${highlight}`)?.scrollIntoView({ block: 'nearest' });
-    setHighlight(null);
-  }, [highlight]);
+    if (lastPublication.siteId) {
+      document.getElementById(`site-${lastPublication.siteId}`)?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [lastPublication]);
   useEffect(() => {
-    const expiries = dashboard.sites.flatMap(site => site.expiresAt ? [Date.parse(site.expiresAt)] : []);
-    if (!expiries.length) return;
+    let nextUpdate = Infinity;
+    for (const site of dashboard.sites) {
+      if (!site.expiresAt) continue;
+      const expiry = Date.parse(site.expiresAt);
+      const warning = expiry - expiryWarningMs;
+      nextUpdate = Math.min(nextUpdate, warning > now ? warning : expiry);
+    }
+    if (!Number.isFinite(nextUpdate)) return;
     const timeout = window.setTimeout(() => {
-      setDashboard(previous => ({ ...previous, sites: previous.sites.filter(site => !site.expiresAt || Date.parse(site.expiresAt) > Date.now()) }));
-    }, Math.max(1, Math.min(Math.min(...expiries) - Date.now() + 10, 2_147_483_647)));
+      const currentTime = Date.now();
+      setNow(currentTime);
+      setDashboard(previous => {
+        const sites = previous.sites.filter(site => !site.expiresAt || Date.parse(site.expiresAt) > currentTime);
+        return sites.length === previous.sites.length ? previous : { ...previous, sites };
+      });
+    }, Math.max(1, Math.min(nextUpdate - Date.now(), 2_147_483_647)));
     return () => window.clearTimeout(timeout);
-  }, [dashboard.sites]);
+  }, [dashboard.sites, now]);
 
   function notify(message: string, type: 'success' | 'error' = 'success') {
     toast.dismiss();
@@ -133,6 +147,7 @@ export default function Workspace({ initial, signedOut }: { initial: Dashboard; 
   }
 
   function save(site: Site, message: string) {
+    setNow(Date.now());
     setDashboard(previous => ({ ...previous, sites: [site, ...previous.sites.filter(other => other.id !== site.id)] }));
     notify(message);
   }
@@ -167,14 +182,13 @@ export default function Workspace({ initial, signedOut }: { initial: Dashboard; 
       <Button className="button quiet" onClick={signOut} disabled={signingOut}><LogOut size={16} />Sign out</Button></div></div></header>
     <main className="workspace">
       <div className="workspace-heading"><h1>Publish &amp; share.</h1><p className="lead">Share static builds with the people you choose.</p></div>
-      <PublishForm key={publishKey} dashboard={dashboard} signedOut={signedOut} published={site => {
+      <PublishForm key={lastPublication.key} dashboard={dashboard} signedOut={signedOut} published={site => {
         save(site, `Published ${site.id}.`);
-        setPublishKey(key => key + 1);
-        setHighlight(site.id);
+        setLastPublication(previous => ({ key: previous.key + 1, siteId: site.id }));
       }} />
       <section className="sites" aria-labelledby="sites-heading">
         <div className="sites-heading"><h2 id="sites-heading" ref={sitesHeading} tabIndex={-1}>Published sites</h2><span className="site-count" aria-label={`${dashboard.sites.length} sites`}>{dashboard.sites.length}</span></div>
-        {dashboard.sites.length ? <ul className="site-list">{dashboard.sites.map(site => <SiteRow key={site.id} site={site} dashboard={dashboard} saved={save} deleted={deleteSite} signedOut={signedOut}
+        {dashboard.sites.length ? <ul className="site-list">{dashboard.sites.map(site => <SiteRow key={site.id} site={site} dashboard={dashboard} now={now} saved={save} deleted={deleteSite} signedOut={signedOut}
           copied={copied === site.id} copyLink={() => copyLink(site)} />)}</ul> : <div className="site-empty"><div className="site-icon"><Layers3 size={21} /></div><div><h3>No sites published yet</h3><p>Your shared links will appear here.</p></div></div>}
       </section>
     </main>

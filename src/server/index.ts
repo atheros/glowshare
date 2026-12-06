@@ -26,10 +26,12 @@ serve({
 });
 
 let cleaning = false;
-setInterval(async () => {
+async function cleanExpired() {
   if (cleaning) return;
   cleaning = true;
   try { await storage.cleanExpired(); }
   catch (error) { console.error('Site cleanup failed.', error); }
   finally { cleaning = false; }
-}, config.cleanupIntervalMs).unref();
+}
+
+setInterval(() => { void cleanExpired(); }, config.cleanupIntervalMs).unref();

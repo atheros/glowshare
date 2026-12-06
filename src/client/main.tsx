@@ -15,15 +15,15 @@ import { Brand } from './brand.tsx';
 
 const Workspace = lazy(() => import('./workspace.tsx'));
 
-function Login({ signedIn }: { signedIn(dashboard: Dashboard): void }) {
+function Login({ signedIn }: { signedIn: (dashboard: Dashboard) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError('');
-    const form = new FormData(event.currentTarget);
     try {
+      const form = new FormData(event.currentTarget);
       await api('/login', okSchema, 'POST', { username: form.get('username'), password: form.get('password') });
       signedIn(await api('/dashboard', dashboardSchema));
     } catch (error) { setError(errorMessage(error)); }
@@ -36,7 +36,7 @@ function Login({ signedIn }: { signedIn(dashboard: Dashboard): void }) {
       <Brand />
       <h1>Sign in</h1>
       <p className="lead">Use your admin account to manage published sites.</p>
-      <form onSubmit={signIn}>
+      <form onSubmit={event => { void signIn(event); }}>
         <Field name="username" disabled={busy}>
           <FieldLabel className="field-label">Username</FieldLabel>
           <Input autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={64} required />
@@ -56,14 +56,13 @@ function App() {
   const [dashboard, setDashboard] = useState<Dashboard | null | undefined>(undefined);
   const [failed, setFailed] = useState(false);
   function connect() {
-    setFailed(false);
     void api('/dashboard', dashboardSchema).then(setDashboard, (error: unknown) => {
       if (error instanceof RequestError && error.status === 401) setDashboard(null);
       else setFailed(true);
     });
   }
   useEffect(connect, []);
-  if (failed) return <main className="connection"><Brand /><p role="alert">Could not connect to the workspace.</p><Button className="button primary" onClick={connect}>Try again</Button></main>;
+  if (failed) return <main className="connection"><Brand /><p role="alert">Could not connect to the workspace.</p><Button className="button primary" onClick={() => { setFailed(false); connect(); }}>Try again</Button></main>;
   const loading = <main className="connection"><Brand /><p role="status">Loading workspace…</p></main>;
   if (dashboard === undefined) return loading;
   if (dashboard === null) return <Login signedIn={setDashboard} />;

@@ -8,6 +8,7 @@ import { createAuthenticator, AuthenticationBusyError } from '../src/server/auth
 import { hash } from 'bcryptjs';
 import { lookup } from 'mime-types';
 import { build } from 'vite';
+import { expiryWarningMs } from '../src/shared/contracts.ts';
 import { adminUrl, siteUrl, test } from './fixture.ts';
 import { roomOrigin, startConnectionService, trackerOrigin, unlistedRoomOrigin, unlistedTrackerOrigin } from './connection-service.ts';
 
@@ -415,6 +416,26 @@ test('sets explicit viewers and expiry, persists them on restart, and can restor
   await expect(row.locator('time')).toHaveCount(0);
   expect((await request.get(url, { headers: viewerHeaders(server.defaultViewer) })).status()).toBe(200);
   expect((await request.get(url, { headers: viewerHeaders(server.otherViewer) })).status()).toBe(401);
+});
+
+test('highlights a site when it enters the expiry warning window', async ({ page, server }) => {
+  const start = Date.now();
+  const warningDelay = 60_000;
+  const expiry = new Date(start + expiryWarningMs + warningDelay).toISOString();
+  await page.clock.install({ time: start });
+  await signIn(page, server.admin);
+  await publish(page, 'expiring-soon');
+  const updated = await page.request.patch(`${adminUrl}/api/sites/expiring-soon`, {
+    headers: { Origin: adminUrl }, data: { viewers: null, publishers: [], expiresAt: expiry },
+  });
+  expect(updated.ok()).toBe(true);
+
+  await page.reload();
+  const row = siteRow(page, 'expiring-soon');
+  await expect(row.locator('time')).toHaveAttribute('datetime', expiry);
+  await expect(row.locator('.expiring')).toHaveCount(0);
+  await page.clock.fastForward(warningDelay + 1000);
+  await expect(row.locator('.expiring time')).toHaveAttribute('datetime', expiry);
 });
 
 test('expires the share link and reclaims its files automatically', async ({ page, request, server }) => {

@@ -9,6 +9,7 @@ import { Check, ChevronDown, CloudUpload, File, FileArchive, X } from 'lucide-re
 import { useState, type ComponentProps, type ReactNode } from 'react';
 import type { Dashboard, SiteSettings, UpdateMode } from '../shared/contracts.ts';
 import { isZip, uploadSchema } from '../shared/uploads.ts';
+import { RequestError } from './api.ts';
 
 export function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -22,7 +23,7 @@ export function uploadError(files: File[], mode: UpdateMode) {
 }
 
 export function FilePicker({ files, onChange, busy = false, compact = false }: {
-  files: File[]; onChange(files: File[]): void; busy?: boolean; compact?: boolean;
+  files: File[]; onChange: (files: File[]) => void; busy?: boolean; compact?: boolean;
 }) {
   return <FileInput className={`file-picker${compact ? ' compact' : ''}`} aria-label="Site files" multiple disabled={busy} value={files}
     onValueChange={(next, details) => {
@@ -55,7 +56,8 @@ function localDate(iso: string | null) {
 }
 
 export function settingsFromForm(form: HTMLFormElement, settings: SiteSettings): SiteSettings {
-  const expiry = String(new FormData(form).get('expiry') ?? '');
+  const expiry = new FormData(form).get('expiry') ?? '';
+  if (typeof expiry !== 'string') throw new RequestError('Expiry date and time must be text.', 400);
   if (!expiry) return { ...settings, expiresAt: null };
   if (expiry === localDate(settings.expiresAt)) return settings;
   const date = new Date(expiry);
@@ -77,7 +79,7 @@ const accessOptions = [
 ];
 
 export function AccessFields({ dashboard, value, onChange, busy }: {
-  dashboard: Dashboard; value: SiteSettings; onChange(value: SiteSettings): void; busy: boolean;
+  dashboard: Dashboard; value: SiteSettings; onChange: (value: SiteSettings) => void; busy: boolean;
 }) {
   const [expiryEnabled, setExpiryEnabled] = useState(!!value.expiresAt);
   const viewers = value.viewers ?? [];

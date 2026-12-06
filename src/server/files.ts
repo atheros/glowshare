@@ -23,6 +23,7 @@ interface IncomingFile extends SiteFile {
   open(): Promise<Readable>;
 }
 
+// oxlint-disable-next-line eslint/no-control-regex -- Control characters are forbidden in path segments.
 const unsafeSegment = /[<>:"\\|?*\u0000-\u001f\u007f]|[ .]$/;
 const reservedName = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i;
 export const maxSiteBytes = 512 * 1024 ** 2;
