@@ -1,5 +1,17 @@
 # Operating GlowShare
 
+## Publish a release
+
+In GitHub, open **Settings → Secrets and variables → Actions**. Add the repository variable `DOCKERHUB_USERNAME` and the repository secret `DOCKERHUB_TOKEN` with a Docker Hub Read & Write token. The default destination is `<dockerhub-username>/glowshare`. If your repository has a different name or namespace, set `DOCKERHUB_IMAGE` to `namespace/repository`.
+
+Under **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to create and approve pull requests** so Release Please can open release PRs. If GitHub holds CI on a release PR for approval, approve the workflow run before merging the PR.
+
+Use Conventional Commits for commits merged into `main`. With squash merges, use that format in the PR title and keep it as the squash commit title. `fix:` proposes a patch, `feat:` proposes a minor version, and a breaking change proposes a major version. The first release starts at `0.1.0` once there is a releasable commit on `main`. Release Please opens or updates the release PR with the proposed version and changelog.
+
+Merge the release PR when ready. The Release workflow creates the Git tag and GitHub release, then smoke-tests the Linux amd64 image before pushing it to Docker Hub. The **Docker image** section of the GitHub release records the image tag, deployment reference by digest, and Git commit. If publishing fails, fix the cause and rerun **Release** from `main` with the existing release tag in the `tag` field.
+
+To deploy, use the release's deployment reference in a Coolify **Docker Image** resource with port `4521`. Keep your runtime configuration and persistent storage attached. You can redeploy an earlier digest from its release notes. [Coolify Docker Image deployments](https://coolify.io/docs/applications/deployments/docker-image)
+
 ## Accounts
 
 `npm run setup` creates an auth file and prints generated passwords once. It refuses to overwrite an existing auth file. Setup generates a publisher account when MCP is enabled. Use separate accounts with strong, generated passwords for each recipient and publisher. Use explicit viewer grants for sites that need a smaller audience than `defaultViewers`. Account maps contain bcrypt password hashes. Restart GlowShare after changing the file. Admin sessions end on restart. [Auth schema](../src/server/auth.ts) · [Setup command](../src/server/setup.ts)

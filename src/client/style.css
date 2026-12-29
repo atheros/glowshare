@@ -45,6 +45,7 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .topbar-inner { max-width: 1192px; margin-inline: auto; min-height: 67px; padding: 8px 30px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; flex: none; font-size: 1.05rem; font-weight: 680; letter-spacing: -.035em; }
 .brand-mark { width: 35px; height: 35px; display: grid; place-items: center; color: var(--on-primary); background: var(--brand-fill); box-shadow: 0 0 12px #c5225c33; }
+.brand-version { display: block; color: var(--muted); font-size: .75rem; font-weight: 450; letter-spacing: normal; }
 .account { display: flex; min-width: 0; align-items: center; gap: 8px; color: var(--muted); }
 .avatar { width: 28px; height: 28px; flex: none; display: grid; place-items: center; background: var(--accent-tint); color: var(--accent-text); font-size: .78rem; font-weight: 700; }
 .account-name { font-size: .875rem; overflow: hidden; text-overflow: ellipsis; }
