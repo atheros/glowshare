@@ -3,6 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
 import { mcpUploadLimit, siteSlugSchema, updateModeSchema } from '../shared/contracts.ts';
+import { appVersion } from '../shared/version.ts';
 import { PublishError } from './files.ts';
 import type { Storage } from './storage.ts';
 
@@ -16,7 +17,7 @@ const fileContentSchema = z.string().transform((value, ctx) => {
 });
 
 export async function handleMcp(request: Request, name: string, storage: Storage) {
-  const server = new McpServer({ name: 'glowshare', version: '0.1.0' });
+  const server = new McpServer({ name: 'glowshare', version: appVersion });
   const maxBase64Length = Math.ceil(mcpUploadLimit / 3) * 4;
   const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true, maxRequestBodySize: maxBase64Length + 32_768 });
 

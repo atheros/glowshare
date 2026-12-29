@@ -1,0 +1,35 @@
+name: Smoke-test a GlowShare image
+description: Start the supplied image and verify publishing and viewer access
+inputs:
+  image:
+    description: Local Docker image to test
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Start container and test publishing
+      id: smoke
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        GS_ADMIN_ORIGIN: http://127.0.0.1:4521
+        GS_AUTH_FILE: /data/auth.json
+      run: |
+        docker volume create glowshare-ci-data
+        volume=type=volume,source=glowshare-ci-data,target=/data
+        setup_output=$(docker run --rm --mount "$volume" \
+          --env GS_ADMIN_ORIGIN --env GS_AUTH_FILE "$IMAGE" npm run setup)
+        docker run --detach --name glowshare-ci --mount "$volume" \
+          --publish 127.0.0.1:4521:4521 \
+          --env GS_ADMIN_ORIGIN --env GS_AUTH_FILE "$IMAGE"
+        printf '%s\n' "$setup_output" | node tests/docker-smoke.ts
+    - name: Show container logs on failure
+      if: ${{ failure() && steps.smoke.outcome == 'failure' }}
+      shell: bash
+      run: docker logs glowshare-ci || true
+    - name: Remove container and volume
+      if: ${{ always() }}
+      shell: bash
+      run: |
+        docker rm --force glowshare-ci || true
+        docker volume rm glowshare-ci-data || true

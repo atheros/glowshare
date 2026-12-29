@@ -2,7 +2,7 @@
 
 GlowShare is a self-hosted platform for sharing static sites, prototypes, and files. Upload a file or ZIP and get a shareable link.
 
-**Version 0.1.0** · [MIT License](LICENSE)
+[Releases](../../releases) · [MIT License](LICENSE)
 
 ## What you can do
 
@@ -33,13 +33,19 @@ Set `GS_MCP_DISABLED=true` in `.env` to turn off MCP, then restart GlowShare.
 
 This example uses an HTTPS hostname and a reverse proxy on the Docker host. Configure the proxy to preserve the original `Host` header and forward requests to `http://127.0.0.1:4521`.
 
-### 1. Configure GlowShare and build the image
+### 1. Configure GlowShare and choose an image
 
-From the project directory, copy the environment template and build the image.
+From the project directory, copy the environment template.
 
 ```sh
 cp .env.example .env.docker
-docker build -t glowshare:0.1.0 .
+```
+
+Set `IMAGE` to the deployment reference from the release notes to use a published image. Authenticate Docker on the deployment host first if the repository is private. To build from your checkout, use the version declared in `package.json`.
+
+```sh
+IMAGE="glowshare:$(node -p 'require("./package.json").version')"
+docker build -t "$IMAGE" .
 ```
 
 Edit `.env.docker` and set `GS_ADMIN_ORIGIN` to your HTTPS origin, such as `https://publish.example.com`. Share links use that origin by default. To serve them separately, set `GS_SITE_ORIGIN` and route that hostname to the same container. Keep the existing `GS_SITE_ORIGIN` if you need previously shared links to keep working. Set `GS_MCP_DISABLED=true` to disable MCP. [Proxy and rate limit settings](docs/operations.md#rate-limits)
@@ -54,7 +60,7 @@ Run the setup command once on a fresh deployment and save the passwords it print
 docker run --rm --env-file .env.docker \
   --mount type=volume,source=glowshare-auth,target=/data \
   --env GS_AUTH_FILE=/data/auth.json \
-  glowshare:0.1.0 npm run setup
+  "$IMAGE" npm run setup
 ```
 
 ### 3. Start GlowShare
@@ -65,12 +71,14 @@ docker run -d --name glowshare --restart unless-stopped \
   --publish 127.0.0.1:4521:4521 \
   --mount type=volume,source=glowshare-auth,target=/config,readonly \
   --mount type=volume,source=glowshare-data,target=/data \
-  glowshare:0.1.0
+  "$IMAGE"
 ```
 
 Open the dashboard at your admin hostname, publish a test file, and confirm its HTTPS link opens with the viewer account. Keep and back up both named volumes. `glowshare-auth` holds account configuration, and `glowshare-data` holds site files and settings. Run one GlowShare instance per data volume.
 
 See the [operations guide](docs/operations.md) for Coolify, account management, content security, and rate limits.
+
+Maintainers can follow the [release workflow](docs/operations.md#publish-a-release) to publish a Docker image.
 
 ## Contributing
 

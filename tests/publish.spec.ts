@@ -8,6 +8,7 @@ import { createAuthenticator, AuthenticationBusyError } from '../src/server/auth
 import { hash } from 'bcryptjs';
 import { lookup } from 'mime-types';
 import { build } from 'vite';
+import packageJson from '../package.json' with { type: 'json' };
 import { expiryWarningMs } from '../src/shared/contracts.ts';
 import { adminUrl, siteUrl, test } from './fixture.ts';
 import { roomOrigin, startConnectionService, trackerOrigin, unlistedRoomOrigin, unlistedTrackerOrigin } from './connection-service.ts';
@@ -63,6 +64,7 @@ test('uses square pink controls and supports keyboard navigation through site ma
     if (message.text().includes('Content Security Policy')) styleViolations.push(message.text());
   });
   await signIn(page, server.admin);
+  await expect(page.getByText(`v${packageJson.version}`, { exact: true })).toBeVisible();
   const publication = publishPanel(page);
   const publishButton = publication.getByRole('button', { name: 'Publish site' });
   await expect(publication).toHaveCSS('border-top-left-radius', '0px');
@@ -485,6 +487,7 @@ test('scopes MCP publishing to named grants and revokes access immediately', asy
 
   try {
     await connect(client, server.publisher);
+    expect(client.getServerVersion()?.version).toBe(packageJson.version);
     await connect(other, server.otherPublisher);
     expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(['list_sites', 'publish_files']);
     const matches = await client.callTool({ name: 'list_sites' });
