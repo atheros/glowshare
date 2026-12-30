@@ -8,13 +8,13 @@ Under **Settings → Actions → General → Workflow permissions**, enable **Al
 
 Use Conventional Commits for commits merged into `main`. With squash merges, use that format in the PR title and keep it as the squash commit title. `fix:` proposes a patch, `feat:` proposes a minor version, and a breaking change proposes a major version. The first release starts at `0.1.0` once there is a releasable commit on `main`. Release Please opens or updates the release PR with the proposed version and changelog.
 
-Merge the release PR when ready. The Release workflow creates the Git tag and GitHub release, then smoke-tests the Linux amd64 image before pushing it to Docker Hub. The **Docker image** section of the GitHub release records the image tag, deployment reference by digest, and Git commit. If publishing fails, fix the cause and rerun **Release** from `main` with the existing release tag in the `tag` field.
+Merge the release PR when ready. The Release workflow creates the Git tag and GitHub release, then smoke-tests and scans the Linux amd64 image before pushing it to Docker Hub. Fixable high or critical vulnerabilities block publishing. The **Docker image** section of the GitHub release records the image tag, deployment reference by digest, and Git commit. If publishing fails, fix the cause and rerun **Release** from `main` with the existing release tag in the `tag` field.
 
 To deploy, use the release's deployment reference in a Coolify **Docker Image** resource with port `4521`. Keep your runtime configuration and persistent storage attached. You can redeploy an earlier digest from its release notes. [Coolify Docker Image deployments](https://coolify.io/docs/applications/deployments/docker-image)
 
 ## Accounts
 
-`npm run setup` creates an auth file and prints generated passwords once. It refuses to overwrite an existing auth file. Setup generates a publisher account when MCP is enabled. Use separate accounts with strong, generated passwords for each recipient and publisher. Use explicit viewer grants for sites that need a smaller audience than `defaultViewers`. Account maps contain bcrypt password hashes. Restart GlowShare after changing the file. Admin sessions end on restart. [Auth schema](../src/server/auth.ts) · [Setup command](../src/server/setup.ts)
+`npm run setup` creates an auth file and prints generated passwords once when run locally. In the production image, run `node --env-file-if-exists=.env src/server/setup.ts` directly as shown in the [Docker setup guide](../README.md#2-generate-accounts). The production image uses the distroless Node.js runtime, which has no shell or package manager. Setup refuses to overwrite an existing auth file and generates a publisher account when MCP is enabled. Use separate accounts with strong, generated passwords for each recipient and publisher. Use explicit viewer grants for sites that need a smaller audience than `defaultViewers`. Account maps contain bcrypt password hashes. Restart GlowShare after changing the file. Admin sessions end on restart. [Auth schema](../src/server/auth.ts) · [Setup command](../src/server/setup.ts)
 
 ### Bootstrap an admin on first start
 

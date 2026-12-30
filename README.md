@@ -60,7 +60,7 @@ Run the setup command once on a fresh deployment and save the passwords it print
 docker run --rm --env-file .env.docker \
   --mount type=volume,source=glowshare-auth,target=/data \
   --env GS_AUTH_FILE=/data/auth.json \
-  "$IMAGE" npm run setup
+  "$IMAGE" node --env-file-if-exists=.env src/server/setup.ts
 ```
 
 ### 3. Start GlowShare

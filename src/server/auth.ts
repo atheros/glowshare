@@ -41,7 +41,7 @@ export async function loadAuth(path: string, bootstrapAdmin?: { username?: strin
   if (raw !== undefined) return authSchema.parse(JSON.parse(raw));
 
   if (bootstrapAdmin?.username === undefined && bootstrapAdmin?.passwordHash === undefined) {
-    throw new Error(`Auth configuration missing at ${path}. Run npm run setup or configure admin bootstrap.`);
+    throw new Error(`Auth configuration missing at ${path}. Run node --env-file-if-exists=.env src/server/setup.ts or configure admin bootstrap.`);
   }
   const parsed = bootstrapAdminSchema.safeParse(bootstrapAdmin);
   if (!parsed.success) {

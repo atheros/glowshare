@@ -112,7 +112,7 @@ jobs:
             fi
             echo "digest=$digest" >> "$GITHUB_OUTPUT"
           elif [[ "$pull_output" == *'manifest unknown'* || "$pull_output" == *': not found' ]]; then
-            docker build --tag "$IMAGE" \
+            docker build --pull --tag "$IMAGE" \
               --label "org.opencontainers.image.version=$VERSION" \
               --label "org.opencontainers.image.revision=$REVISION" \
               --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
