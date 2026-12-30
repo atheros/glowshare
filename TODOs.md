@@ -5,6 +5,6 @@
 - [x] [Phase 3. Improve the developer workflow](cli/README.md) with interactive setup, dry runs, JSON output and usage examples.
 - [x] Move publishing to `/dashboard/publish`, redirect `/` to `/dashboard` and open the publish form with files dropped on the dashboard.
 - [x] Show the five most recently updated sites on the publishing page and add a searchable, filterable directory at `/dashboard/sites`.
-- [ ] fill in the dashboard with useful information about current install, and existing sites. Make sure it's pretty and user friendly.
+- [x] Show installation details, site totals, storage usage and upcoming expirations on the dashboard.
 - [ ] add an option to disable a site (a toggle).
 - [ ] Add a screenshot of the publishing page to the README.md

@@ -13,8 +13,9 @@ import { RequestError } from './api.ts';
 
 export function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
-  const unit = bytes < 1024 ** 2 ? 'KB' : 'MB';
-  return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(bytes / (unit === 'KB' ? 1024 : 1024 ** 2))} ${unit}`;
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const power = Math.min(Math.floor(Math.log2(bytes) / 10), units.length - 1);
+  return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(bytes / 1024 ** power)} ${units[power]}`;
 }
 
 export function uploadError(files: File[], mode: UpdateMode) {

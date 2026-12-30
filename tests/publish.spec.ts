@@ -330,6 +330,31 @@ test('opens the publisher from the dashboard and carries dropped files into a dr
   expect(await (await request.get(`${siteUrl}/s/dropped-draft/`, { headers: viewerHeaders(server.defaultViewer) })).text()).toBe('draft');
 });
 
+test('summarizes the installation and links to sites approaching expiry', async ({ page, server }) => {
+  await signIn(page, server.admin);
+  const headers = { Origin: adminUrl };
+  const slug = 'expiring-overview';
+  const settings = { viewers: 'public', publishers: [], expiresAt: new Date(Date.now() + 3600000).toISOString() };
+  const created = await page.request.post(`${adminUrl}/api/sites`, { headers, multipart: {
+    slug, settings: JSON.stringify(settings), files: file('index.html', 'preview'),
+  } });
+  expect(created.status()).toBe(201);
+  const { sites } = await (await page.request.get(`${adminUrl}/api/dashboard`)).json();
+  await page.getByRole('link', { name: 'Dashboard' }).click();
+  const overview = page.getByRole('region', { name: 'Site overview' });
+  await expect(overview.getByRole('link', { name: /Total sites/ }).locator('strong')).toHaveText(String(sites.length));
+  const installation = page.getByRole('region', { name: 'Installation' });
+  await expect(installation).toContainText(siteUrl);
+  await expect(installation).toContainText('Publishing APIOff');
+  await expect(installation).toContainText('MCPEnabled');
+  await page.setViewportSize({ width: 360, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  await overview.getByRole('link', { name: /Expiring/ }).click();
+  await expect(page.getByRole('combobox', { name: 'Filter sites' })).toHaveText('Expiring in 24 hours');
+  await expect(siteRow(page, slug)).toBeVisible();
+  await page.request.delete(`${adminUrl}/api/sites/${slug}`, { headers });
+});
+
 test('limits recent sites and filters the full directory by URL and access', async ({ page, server }) => {
   await signIn(page, server.admin);
   const headers = { Origin: adminUrl };

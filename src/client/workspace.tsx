@@ -11,6 +11,7 @@ import { type WorkspaceData as Dashboard, api, errorMessage, RequestError, uploa
 import { Brand } from './brand.tsx';
 import { AccessFields, FilePicker, formatBytes, settingsFromForm, uploadError, UploadProgress } from './fields.tsx';
 import { ManageSite } from './manage.tsx';
+import { expiring, Overview } from './overview.tsx';
 import { SecurityFields, securityFromForm } from './security.tsx';
 
 function PublishForm({ dashboard, published, signedOut, files, setFiles }: {
@@ -88,7 +89,7 @@ function SiteRow({ site, dashboard, now, saved, deleted, signedOut, copied, copy
   signedOut: () => void; copied: boolean; copyLink: () => Promise<void>;
 }) {
   const expires = site.expiresAt ? new Date(site.expiresAt) : null;
-  const soon = expires && expires.getTime() - now <= expiryWarningMs;
+  const soon = expiring(site, now);
   const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const AccessIcon = site.viewers === 'public' ? Globe2 : LockKeyhole;
   return <li id={`site-${site.id}`} className="site-row">
@@ -125,7 +126,7 @@ const filters = [
 function matches(site: Site, filter: string, now: number) {
   if (filter === 'public') return site.viewers === 'public';
   if (filter === 'restricted') return site.viewers !== 'public';
-  if (filter === 'expiring') return !!site.expiresAt && Date.parse(site.expiresAt) - now <= expiryWarningMs;
+  if (filter === 'expiring') return expiring(site, now);
   return true;
 }
 
@@ -135,7 +136,14 @@ export default function Workspace({ initial, signedOut }: { initial: Dashboard; 
   const publishing = path === '/dashboard/publish';
   const directory = path === '/dashboard/sites';
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState('all');
+  const [filter, setFilter] = useState(() => {
+    const selected = new URLSearchParams(location.search).get('filter');
+    return filters.find(item => item.value === selected)?.value ?? 'all';
+  });
+  function changeFilter(value: string) {
+    setFilter(value);
+    history.replaceState(null, '', value === 'all' ? path : `${path}?filter=${value}`);
+  }
   useEffect(() => {
     function syncPath() { setPath(location.pathname); }
     window.addEventListener('popstate', syncPath);
@@ -247,7 +255,7 @@ export default function Workspace({ initial, signedOut }: { initial: Dashboard; 
           </Field>
           <Field>
             <FieldLabel className="field-label">Filter sites</FieldLabel>
-            <Select items={filters} value={filter} onValueChange={value => setFilter(value ?? 'all')}>
+            <Select items={filters} value={filter} onValueChange={value => changeFilter(value ?? 'all')}>
               <SelectTrigger><SelectValue /><ChevronDown size={15} aria-hidden="true" /></SelectTrigger>
               <SelectContent sideOffset={4}>
                 {filters.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
@@ -262,13 +270,7 @@ export default function Workspace({ initial, signedOut }: { initial: Dashboard; 
           setFiles([]);
           setLastPublication(previous => ({ key: previous.key + 1, siteId: site.id }));
         }} />
-      </> : <>
-        <div className="workspace-heading overview-heading">
-          <h1>Dashboard</h1>
-          <Button className="button primary" onClick={() => startPublication([])}><Upload size={17} />Publish site</Button>
-        </div>
-        <FilePicker compact files={[]} onChange={startPublication} />
-      </>}
+      </> : <Overview dashboard={dashboard} now={now} publish={startPublication} />}
       <section className="sites" aria-labelledby="sites-heading">
         <div className="sites-heading">
           <h2 id="sites-heading" ref={sitesHeading} tabIndex={-1}>{directory ? 'Published sites' : 'Recent sites'}</h2>
@@ -277,7 +279,7 @@ export default function Workspace({ initial, signedOut }: { initial: Dashboard; 
         </div>
         {directory && dashboard.sites.length > 0 && !sites.length ? <div className="site-empty">
           <h3>No matching sites</h3>
-          <Button className="button secondary" onClick={() => { setQuery(''); setFilter('all'); }}>Clear filters</Button>
+          <Button className="button secondary" onClick={() => { setQuery(''); changeFilter('all'); }}>Clear filters</Button>
         </div> : sites.length ? <ul className="site-list">{sites.map(site => <SiteRow key={site.id} site={site} dashboard={dashboard} now={now} saved={save} deleted={deleteSite} signedOut={signedOut}
           copied={copied === site.id} copyLink={() => copyLink(site)} />)}</ul> : <div className="site-empty"><div className="site-icon"><Layers3 size={21} /></div><div><h3>No sites published yet</h3><p>Your shared links will appear here.</p></div></div>}
       </section>
