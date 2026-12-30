@@ -182,6 +182,21 @@ test('exposes named dashboard controls and their actions to the ui-sdk agent bri
   });
   expect(accountControls.map(control => control.label)).toEqual(expect.arrayContaining(['Viewer username', 'Viewer password', 'Create account']));
   expect(JSON.stringify(accountControls)).not.toContain('secret-test-value');
+  await page.goto(adminUrl + '/dashboard/sites');
+  await expect(page.getByLabel('Search sites')).toBeVisible();
+  const search = await page.evaluate(async () => {
+    const { glowShareTestAgent: agent } = globalThis as typeof globalThis & {
+      glowShareTestAgent: ReturnType<typeof import('@ui-sdk/react/agent').createAgent>;
+    };
+    return agent.act({ steps: [
+      { ref: 'Search sites', action: 'setValue', args: ['agent-preview'] },
+      { ref: 'Filter sites', action: 'setValue', args: ['Restricted'] },
+    ] });
+  });
+  expect(search.ok, search.error?.message).toBe(true);
+  await expect(page.getByLabel('Search sites')).toHaveValue('agent-preview');
+  await expect(page.getByRole('combobox', { name: 'Filter sites' })).toHaveText('Restricted');
+  await expect(siteRow(page, 'agent-preview')).toBeVisible();
   const cleanup = await page.request.delete(`${adminUrl}/api/sites/agent-preview`, { headers: { Origin: adminUrl } });
   expect(cleanup.ok()).toBe(true);
 });
@@ -313,6 +328,32 @@ test('opens the publisher from the dashboard and carries dropped files into a dr
   await page.getByRole('button', { name: 'Publish site' }).click();
   await expect(siteRow(page, 'dropped-draft')).toBeVisible();
   expect(await (await request.get(`${siteUrl}/s/dropped-draft/`, { headers: viewerHeaders(server.defaultViewer) })).text()).toBe('draft');
+});
+
+test('limits recent sites and filters the full directory by URL and access', async ({ page, server }) => {
+  await signIn(page, server.admin);
+  const headers = { Origin: adminUrl };
+  for (let index = 0; index < 6; index++) {
+    const response = await page.request.post(`${adminUrl}/api/sites`, { headers, multipart: {
+      slug: `directory-${index}`, files: file('index.html', 'preview'),
+      settings: JSON.stringify({ viewers: index ? null : 'public', publishers: [], expiresAt: null }),
+    } });
+    expect(response.status()).toBe(201);
+  }
+  await page.reload();
+  await expect(page.locator('.site-row h3')).toHaveText([5, 4, 3, 2, 1].map(index => `directory-${index}`));
+  await page.getByRole('link', { name: 'View all sites' }).click();
+  await expect(page).toHaveURL(adminUrl + '/dashboard/sites');
+  const search = page.getByLabel('Search sites');
+  await search.fill('/S/DIRECTORY-');
+  await expect(page.locator('.site-row')).toHaveCount(6);
+  await page.getByRole('combobox', { name: 'Filter sites' }).press('Enter');
+  await page.getByRole('option', { name: 'Public' }).click();
+  await expect(page.locator('.site-row h3')).toHaveText(['directory-0']);
+  await search.fill('directory-5');
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(search).toHaveValue('');
+  await expect((await manage(page, 'directory-0')).getByRole('tab', { name: 'Settings' })).toBeVisible();
 });
 
 test('publishes a dropped ZIP, resolves relative assets, and reports slug and archive problems', async ({ page, request, server }) => {

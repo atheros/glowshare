@@ -2,6 +2,7 @@ import { Button } from '@ui-sdk/react/button';
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@ui-sdk/react/collapsible';
 import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field';
 import { Input, InputGroup } from '@ui-sdk/react/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@ui-sdk/react/select';
 import { createToaster, Toast, ToastRegion, ToastTitle } from '@ui-sdk/react/toast';
 import { ArrowUpRight, Check, ChevronDown, CircleAlert, Clock3, Copy, Globe2, Layers3, LockKeyhole, LogOut, Upload, Zap } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -114,10 +115,27 @@ function SiteRow({ site, dashboard, now, saved, deleted, signedOut, copied, copy
   </li>;
 }
 
+const filters = [
+  { value: 'all', label: 'All sites' },
+  { value: 'public', label: 'Public' },
+  { value: 'restricted', label: 'Restricted' },
+  { value: 'expiring', label: 'Expiring in 24 hours' },
+];
+
+function matches(site: Site, filter: string, now: number) {
+  if (filter === 'public') return site.viewers === 'public';
+  if (filter === 'restricted') return site.viewers !== 'public';
+  if (filter === 'expiring') return !!site.expiresAt && Date.parse(site.expiresAt) - now <= expiryWarningMs;
+  return true;
+}
+
 export default function Workspace({ initial, signedOut }: { initial: Dashboard; signedOut: () => void }) {
   const [path, setPath] = useState(location.pathname);
   const [files, setFiles] = useState<File[]>([]);
   const publishing = path === '/dashboard/publish';
+  const directory = path === '/dashboard/sites';
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('all');
   useEffect(() => {
     function syncPath() { setPath(location.pathname); }
     window.addEventListener('popstate', syncPath);
@@ -133,6 +151,10 @@ export default function Workspace({ initial, signedOut }: { initial: Dashboard; 
 
   const [dashboard, setDashboard] = useState(initial);
   const [now, setNow] = useState(Date.now);
+  const search = query.trim().toLowerCase();
+  const sites = directory
+    ? dashboard.sites.filter(site => site.url.toLowerCase().includes(search) && matches(site, filter, now))
+    : dashboard.sites.slice(0, 5);
   const [lastPublication, setLastPublication] = useState<{ key: number; siteId: string | null }>({ key: 0, siteId: null });
   const [toast] = useState(() => createToaster());
   const [copied, setCopied] = useState<string | null>(null);
@@ -208,11 +230,32 @@ export default function Workspace({ initial, signedOut }: { initial: Dashboard; 
       <nav aria-label="Workspace">
         <a href="/dashboard" aria-current={path === '/dashboard' ? 'page' : undefined}>Dashboard</a>
         <a href="/dashboard/publish" aria-current={publishing ? 'page' : undefined}>Publish</a>
+        <a href="/dashboard/sites" aria-current={directory ? 'page' : undefined}>Sites</a>
       </nav>
       <div className="account"><span className="avatar" aria-hidden="true">{dashboard.admin[0].toUpperCase()}</span><span className="account-name">{dashboard.admin}</span>
       <Button className="button quiet" onClick={signOut} disabled={signingOut}><LogOut size={16} />Sign out</Button></div></div></header>
     <main className="workspace">
-      {publishing ? <>
+      {directory ? <>
+        <div className="workspace-heading overview-heading">
+          <h1>Sites</h1>
+          <a className="button primary" href="/dashboard/publish"><Upload size={17} />Publish site</a>
+        </div>
+        <div className="site-filters">
+          <Field>
+            <FieldLabel className="field-label">Search sites</FieldLabel>
+            <Input type="search" placeholder="Site name or URL" value={query} onValueChange={setQuery} />
+          </Field>
+          <Field>
+            <FieldLabel className="field-label">Filter sites</FieldLabel>
+            <Select items={filters} value={filter} onValueChange={value => setFilter(value ?? 'all')}>
+              <SelectTrigger><SelectValue /><ChevronDown size={15} aria-hidden="true" /></SelectTrigger>
+              <SelectContent sideOffset={4}>
+                {filters.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </Field>
+        </div>
+      </> : publishing ? <>
         <div className="workspace-heading"><h1 tabIndex={-1}>Publish &amp; share.</h1><p className="lead">Share static builds with the people you choose.</p></div>
         <PublishForm key={lastPublication.key} dashboard={dashboard} files={files} setFiles={setFiles} signedOut={signedOut} published={site => {
           save(site, `Published ${site.id}.`);
@@ -227,8 +270,15 @@ export default function Workspace({ initial, signedOut }: { initial: Dashboard; 
         <FilePicker compact files={[]} onChange={startPublication} />
       </>}
       <section className="sites" aria-labelledby="sites-heading">
-        <div className="sites-heading"><h2 id="sites-heading" ref={sitesHeading} tabIndex={-1}>Published sites</h2><span className="site-count" aria-label={`${dashboard.sites.length} sites`}>{dashboard.sites.length}</span></div>
-        {dashboard.sites.length ? <ul className="site-list">{dashboard.sites.map(site => <SiteRow key={site.id} site={site} dashboard={dashboard} now={now} saved={save} deleted={deleteSite} signedOut={signedOut}
+        <div className="sites-heading">
+          <h2 id="sites-heading" ref={sitesHeading} tabIndex={-1}>{directory ? 'Published sites' : 'Recent sites'}</h2>
+          <span className="site-count" aria-live="polite">{sites.length}{directory && sites.length !== dashboard.sites.length && ` of ${dashboard.sites.length}`}</span>
+          {!directory && <a className="view-all" href="/dashboard/sites">View all sites →</a>}
+        </div>
+        {directory && dashboard.sites.length > 0 && !sites.length ? <div className="site-empty">
+          <h3>No matching sites</h3>
+          <Button className="button secondary" onClick={() => { setQuery(''); setFilter('all'); }}>Clear filters</Button>
+        </div> : sites.length ? <ul className="site-list">{sites.map(site => <SiteRow key={site.id} site={site} dashboard={dashboard} now={now} saved={save} deleted={deleteSite} signedOut={signedOut}
           copied={copied === site.id} copyLink={() => copyLink(site)} />)}</ul> : <div className="site-empty"><div className="site-icon"><Layers3 size={21} /></div><div><h3>No sites published yet</h3><p>Your shared links will appear here.</p></div></div>}
       </section>
     </main>
