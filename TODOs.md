@@ -7,4 +7,4 @@
 - [x] Show the five most recently updated sites on the publishing page and add a searchable, filterable directory at `/dashboard/sites`.
 - [x] Show installation details, site totals, storage usage and upcoming expirations on the dashboard.
 - [x] Add a Live toggle to disable and restore a site.
-- [ ] Add a screenshot of the publishing page to the README.md
+- [x] Add a screenshot of the publishing page to the README.

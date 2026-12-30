@@ -4,16 +4,20 @@ GlowShare is a self-hosted platform for sharing static sites, prototypes, and fi
 
 [Releases](../../releases) · [MIT License](LICENSE)
 
+![GlowShare publishing page with a ZIP selected, link and viewer settings, and recent sites](docs/publishing.png)
+
 ## What you can do
 
 - Choose a custom URL or let GlowShare generate one.
 - Share publicly or grant access to named viewer accounts. You can set an expiry time for either option.
 - Add, merge, or replace files while keeping the same share link.
+- Deploy from a local build or CI with the [GlowShare CLI](cli/README.md).
+- [Take a site offline](docs/operations.md#disable-a-site) and restore it with the **Live** switch.
 - Let trusted publishers update assigned sites through [Model Context Protocol (MCP)](docs/operations.md#mcp-clients).
 
 ## Make a published site public
 
-Under **Published sites**, open **Manage → Settings**. Set **Viewer access** to **Anyone with the link** and click **Save settings**. The URL stays the same. Anyone can open the site and download any of its files without signing in. The same option is available when publishing a new site.
+On **Sites**, open **Manage → Settings**. Set **Viewer access** to **Anyone with the link** and click **Save settings**. The URL stays the same. Anyone can open the site and download any of its files without signing in. The same option is available when publishing a new site.
 
 To require sign-in again, select **Use workspace defaults** or **Choose viewers** and save. Changing viewer access leaves expiry, site accounts and publisher permissions unchanged.
 
@@ -104,4 +108,3 @@ npm run check
 ## License
 
 GlowShare is available under the [MIT License](LICENSE). You can use, modify, and redistribute it as long as you keep the copyright and license notice.
-- Deploy from a local build or CI with the [GlowShare CLI](cli/README.md).
