@@ -6,10 +6,12 @@ import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
 import { defaultSiteSecurity, siteSecuritySchema, siteSettingsSchema, siteSlugSchema, type Site, type SiteSecurity, type SiteSettings, type UpdateMode } from '../shared/contracts.ts';
 import { inventory, PublishError, siteFileSchema, withFiles, type Upload } from './files.ts';
+import { accounts } from './auth.ts';
 import { legacySiteSecurity } from './security.ts';
 
 const storedSiteSchema = z.object({
   ...siteSettingsSchema.shape,
+  viewerHashes: accounts.default({}),
   id: siteSlugSchema,
   revision: z.uuid(),
   entry: siteFileSchema.shape.path,
@@ -20,7 +22,7 @@ const storedSiteSchema = z.object({
     .transform(security => security ? { ...defaultSiteSecurity, ...security } : legacySiteSecurity),
 });
 const siteIndexSchema = z.array(storedSiteSchema);
-type StoredSite = z.infer<typeof storedSiteSchema>;
+export type StoredSite = z.infer<typeof storedSiteSchema>;
 
 const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
 function generateId() {
@@ -63,7 +65,7 @@ export class Storage {
 
   private async commit(next: Map<string, StoredSite>) {
     const temporary = `${this.index}.tmp`;
-    await writeFile(temporary, JSON.stringify([...next.values()]), { flush: true });
+    await writeFile(temporary, JSON.stringify([...next.values()]), { flush: true, mode: 0o600 });
     await rename(temporary, this.index);
     this.sites = next;
   }
@@ -74,8 +76,9 @@ export class Storage {
     });
   }
 
-  private describe({ id, updatedAt, bytes, files, viewers, publishers, expiresAt, security }: StoredSite): Site {
-    return { id, updatedAt, bytes, files: files.length, viewers, publishers, expiresAt, security, url: `${this.siteOrigin}/s/${id}/` };
+  private describe({ id, updatedAt, bytes, files, viewers, viewerHashes, publishers, expiresAt, security }: StoredSite): Site {
+    return { id, updatedAt, bytes, files: files.length, viewers, siteAccounts: Object.keys(viewerHashes),
+      publishers, expiresAt, security, url: `${this.siteOrigin}/s/${id}/` };
   }
 
   list() {
@@ -109,7 +112,8 @@ export class Storage {
 
         const revision = randomUUID();
         const destination = join(this.revisions, revision);
-        const site: StoredSite = { ...(settings ?? old!), id: id!, revision, entry, files, bytes, updatedAt: new Date().toISOString() };
+        const site: StoredSite = { ...(settings ?? old!), viewerHashes: old?.viewerHashes ?? {},
+          id: id!, revision, entry, files, bytes, updatedAt: new Date().toISOString() };
         const previousRevision = this.sites.get(site.id)?.revision;
         try {
           if (keep) await cp(join(this.revisions, keep.revision), destination, { recursive: true });
@@ -136,10 +140,29 @@ export class Storage {
   }
 
   changeSettings(id: string, settings: SiteSettings | { security: SiteSecurity }) {
+    return this.update(id, () => settings);
+  }
+
+  changeAccount(expected: StoredSite, username: string, passwordHash: string | null) {
+    return this.update(expected.id, site => {
+      if (site !== expected) throw new PublishError('The site changed. Reload and try again.', 409);
+      const viewerHashes = { ...site.viewerHashes };
+      if (passwordHash === null) {
+        if (!Object.hasOwn(viewerHashes, username)) throw new PublishError('That site account does not exist.', 404);
+        delete viewerHashes[username];
+      } else {
+        if (Object.hasOwn(viewerHashes, username)) throw new PublishError('That username is already in use on this site.', 409);
+        viewerHashes[username] = passwordHash;
+      }
+      return { viewerHashes };
+    });
+  }
+
+  private update(id: string, changes: (site: StoredSite) => SiteSettings | { security: SiteSecurity } | { viewerHashes: Record<string, string> }) {
     return this.run(async () => {
       const old = this.find(id);
       if (!old) throw new PublishError('This site is no longer available.', 404);
-      const site = { ...old, ...settings, updatedAt: new Date().toISOString() };
+      const site = { ...old, ...changes(old), updatedAt: new Date().toISOString() };
       if (!isLive(site)) throw new PublishError('The expiry time has already passed. Choose a future time.');
       await this.commit(new Map(this.sites).set(id, site));
       return this.describe(site);

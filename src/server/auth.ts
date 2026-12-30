@@ -4,14 +4,14 @@ import { dirname, join } from 'node:path';
 import { compare } from 'bcryptjs';
 import { z } from 'zod';
 
-const name = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/);
+export const accountName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/);
 const hash = z.string().regex(/^\$2[aby]\$(?:0[4-9]|1[0-4])\$[./A-Za-z0-9]{53}$/);
-const bootstrapAdminSchema = z.object({ username: name, passwordHash: hash });
-const accounts = z.record(name, hash);
+const bootstrapAdminSchema = z.object({ username: accountName, passwordHash: hash });
+export const accounts = z.record(accountName, hash);
 const authSchema = z.strictObject({
   admins: accounts,
   viewers: accounts,
-  defaultViewers: z.array(name),
+  defaultViewers: z.array(accountName),
   publishers: accounts,
 }).refine(auth => Object.keys(auth.admins).length > 0 &&
   auth.defaultViewers.every(viewer => Object.hasOwn(auth.viewers, viewer)),
@@ -73,12 +73,17 @@ const maxPendingComparisons = 2;
 export class AuthenticationBusyError extends Error {}
 
 export function createAuthenticator(accounts: Record<string, string>) {
+  const verify = createPasswordVerifier();
+  return (username: string, password: string, beforeCompare?: () => void) =>
+    verify(Object.hasOwn(accounts, username) ? accounts[username] : undefined, password, beforeCompare);
+}
+
+export function createPasswordVerifier() {
   const validCredentials = new Map<string, number>();
   const pending = new Map<string, Promise<boolean>>();
 
-  return async (username: string, password: string, beforeCompare?: () => void) => {
+  return async (hash: string | undefined, password: string, beforeCompare?: () => void) => {
     if (Buffer.byteLength(password) > 72) return false;
-    const hash = Object.hasOwn(accounts, username) ? accounts[username] : undefined;
     const key = createHash('sha256').update(JSON.stringify([hash, password])).digest('base64url');
     if (hash && (validCredentials.get(key) ?? 0) > Date.now()) return true;
     const comparison = pending.get(key);

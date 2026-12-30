@@ -7,9 +7,21 @@ GlowShare is a self-hosted platform for sharing static sites, prototypes, and fi
 ## What you can do
 
 - Choose a custom URL or let GlowShare generate one.
-- Grant access to named viewer accounts and optionally set a time for the link to expire.
+- Share publicly or grant access to named viewer accounts. You can set an expiry time for either option.
 - Add, merge, or replace files while keeping the same share link.
 - Let trusted publishers update assigned sites through [Model Context Protocol (MCP)](docs/operations.md#mcp-clients).
+
+## Make a published site public
+
+Under **Published sites**, open **Manage → Settings**. Set **Viewer access** to **Anyone with the link** and click **Save settings**. The URL stays the same. Anyone can open the site and download any of its files without signing in. The same option is available when publishing a new site.
+
+To require sign-in again, select **Use workspace defaults** or **Choose viewers** and save. Changing viewer access leaves expiry, site accounts and publisher permissions unchanged.
+
+## Create a viewer for one site
+
+Open **Manage → Accounts**, enter a username and password, and click **Create account**. Save the password before submitting. GlowShare stores a bcrypt hash and cannot display the password later. To change it, remove the account and create it again.
+
+On a private site, these accounts work alongside the workspace viewers. For access by site accounts alone, open **Manage → Settings → Viewer access**, select **Choose viewers**, clear all workspace viewers and save. If both lists are empty, nobody can open the site. Creating accounts on a public site leaves it public.
 
 ## Run locally
 

@@ -1,9 +1,11 @@
 import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from '@ui-sdk/react/alert-dialog';
 import { Button } from '@ui-sdk/react/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@ui-sdk/react/dialog';
+import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field';
+import { Input } from '@ui-sdk/react/input';
 import { Radio, RadioGroup, RadioIndicator } from '@ui-sdk/react/radio';
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs';
-import { FolderOpen, Settings2, ShieldCheck, Trash2, X } from 'lucide-react';
+import { FolderOpen, Settings2, ShieldCheck, Trash2, Users, X } from 'lucide-react';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { emptyResponseSchema, siteSchema, type Dashboard, type Site, type SiteSettings, type UpdateMode } from '../shared/contracts.ts';
 import { api, errorMessage, RequestError, upload } from './api.ts';
@@ -52,6 +54,7 @@ function ManagementForms({ site, dashboard, busy, setBusy, saved, deleted, signe
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [deleteError, setDeleteError] = useState('');
+  const [removing, setRemoving] = useState<string | null>(null);
   const update = modes.find(option => option.id === mode)!;
   const path = `/sites/${site.id}`;
 
@@ -81,11 +84,12 @@ function ManagementForms({ site, dashboard, busy, setBusy, saved, deleted, signe
     });
   }
 
-  return <Tabs defaultValue="settings" onValueChange={() => setError('')}>
+  return <Tabs defaultValue="settings" onValueChange={() => { setError(''); setRemoving(null); }}>
     <TabsList className="dialog-nav" aria-label="Management sections">
       <TabsTab value="settings" disabled={busy}><Settings2 size={16} aria-hidden="true" />Settings</TabsTab>
       <TabsTab value="security" disabled={busy}><ShieldCheck size={16} aria-hidden="true" />Security</TabsTab>
       <TabsTab value="files" disabled={busy}><FolderOpen size={16} aria-hidden="true" />Files</TabsTab>
+      <TabsTab value="accounts" disabled={busy}><Users size={16} aria-hidden="true" />Accounts</TabsTab>
     </TabsList>
     <TabsPanel className="dialog-body" value="settings" keepMounted>
       <form onSubmit={event => {
@@ -96,7 +100,7 @@ function ManagementForms({ site, dashboard, busy, setBusy, saved, deleted, signe
           saved(await api(path, siteSchema, 'PATCH', nextSettings), `Saved settings for ${site.id}.`);
         });
       }}>
-        <AccessFields dashboard={dashboard} value={settings} onChange={setSettings} busy={busy} />
+        <AccessFields dashboard={dashboard} value={settings} onChange={setSettings} busy={busy} siteAccounts={site.siteAccounts} />
         {error && <p className="error" role="alert">{error}</p>}
         <div className="actions split">
           <AlertDialog dismissible={!busy} onOpenChange={() => setDeleteError('')}>
@@ -116,7 +120,10 @@ function ManagementForms({ site, dashboard, busy, setBusy, saved, deleted, signe
               </div>
             </AlertDialogContent>
           </AlertDialog>
-          <Button type="submit" className="button primary" disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</Button>
+          <Button type="submit" className="button primary" disabled={busy}
+            data-agent-confirm={settings.viewers === 'public' && site.viewers !== 'public' ? `Make all files on ${site.id} public.` : undefined}>
+            {busy ? 'Saving…' : 'Save settings'}
+          </Button>
         </div>
       </form>
     </TabsPanel>
@@ -151,6 +158,49 @@ function ManagementForms({ site, dashboard, busy, setBusy, saved, deleted, signe
         {error && <p className="error" role="alert">{error}</p>}
         <div className="actions right"><Button type="submit" className={`button ${mode === 'replace' ? 'danger' : 'primary'}`} disabled={busy}
           data-agent-confirm={mode === 'replace' ? `Replace all published files for ${site.id}.` : undefined}>{busy ? 'Updating…' : update.submit}</Button></div>
+      </form>
+    </TabsPanel>
+    <TabsPanel className="dialog-body" value="accounts">
+      <h3 className="field-label">Site viewer accounts</h3>
+      <p className="field-help">{site.viewers === 'public'
+        ? 'This site is public. To require sign-in, change Viewer access in Settings.'
+        : 'These accounts can only view this site. Workspace viewers selected in Settings also have access.'}</p>
+      {site.siteAccounts.length > 0 && <ul className="site-accounts" aria-label="Site viewer accounts">
+        {site.siteAccounts.map(name => <li key={name}>
+          <strong>{name}</strong>
+          {removing === name ? <>
+            <Button className="button quiet" disabled={busy} onClick={() => setRemoving(null)}>Cancel</Button>
+            <Button className="button danger" disabled={busy} data-agent-confirm={`Remove ${name} from ${site.id}.`}
+              onClick={() => perform(async () => {
+                saved(await api(`${path}/accounts/${encodeURIComponent(name)}`, siteSchema, 'DELETE'), `Removed ${name} from ${site.id}.`);
+              })}>Confirm removal</Button>
+          </> : <Button className="button quiet danger-text" disabled={busy} aria-label={`Remove ${name}`}
+            onClick={() => { setError(''); setRemoving(name); }}>Remove</Button>}
+        </li>)}
+      </ul>}
+      <form className="new-account" onSubmit={event => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        const username = form.get('username');
+        void perform(async () => {
+          const updated = await api(`${path}/accounts`, siteSchema, 'POST', { username, password: form.get('password') });
+          saved(updated, `Created a viewer account for ${site.id}.`);
+        });
+      }}>
+        <Field name="username" disabled={busy}>
+          <FieldLabel className="field-label">Viewer username</FieldLabel>
+          <Input autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={64} required />
+        </Field>
+        <Field name="password" disabled={busy}>
+          <FieldLabel className="field-label">Viewer password</FieldLabel>
+          <Input type="password" autoComplete="new-password" minLength={12} required />
+          <FieldDescription className="field-help">Use at least 12 characters, up to 72 UTF-8 bytes. Save the password now. You can’t view it later.</FieldDescription>
+        </Field>
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="actions right">
+          <Button type="submit" className="button primary" disabled={busy || removing !== null}
+            data-agent-confirm={`Create a viewer account for ${site.id}.`}>{busy && !removing ? 'Creating…' : 'Create account'}</Button>
+        </div>
       </form>
     </TabsPanel>
   </Tabs>;

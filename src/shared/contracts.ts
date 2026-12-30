@@ -25,7 +25,7 @@ export const defaultSiteSecurity: SiteSecurity = {
 };
 
 export const siteSettingsSchema = z.strictObject({
-  viewers: z.array(z.string()).nullable(),
+  viewers: z.union([z.array(z.string()), z.literal('public')]).nullable(),
   publishers: z.array(z.string()),
   expiresAt: z.iso.datetime().nullable(),
 });
@@ -34,6 +34,7 @@ export type SiteSettings = z.infer<typeof siteSettingsSchema>;
 const httpUrl = z.url({ protocol: /^https?$/ });
 export const siteSchema = z.object({
   ...siteSettingsSchema.shape,
+  siteAccounts: z.array(z.string()),
   id: siteSlugSchema,
   url: httpUrl,
   files: z.int().nonnegative(),

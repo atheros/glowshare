@@ -76,31 +76,35 @@ export function CheckField({ children, className, ...props }: Omit<ComponentProp
 const accessOptions = [
   { value: 'default', label: 'Use workspace defaults' },
   { value: 'custom', label: 'Choose viewers' },
+  { value: 'public', label: 'Anyone with the link' },
 ];
 
-export function AccessFields({ dashboard, value, onChange, busy }: {
-  dashboard: Dashboard; value: SiteSettings; onChange: (value: SiteSettings) => void; busy: boolean;
+export function AccessFields({ dashboard, value, onChange, busy, siteAccounts = [] }: {
+  dashboard: Dashboard; value: SiteSettings; onChange: (value: SiteSettings) => void; busy: boolean; siteAccounts?: string[];
 }) {
   const [expiryEnabled, setExpiryEnabled] = useState(!!value.expiresAt);
-  const viewers = value.viewers ?? [];
+  const { viewers } = value;
+  const access = Array.isArray(viewers) ? 'custom' : viewers ?? 'default';
   return <fieldset className="access-fields" disabled={busy}>
     <legend className="sr-only">Access and expiry</legend>
     <Field>
       <FieldLabel className="field-label">Viewer access</FieldLabel>
-      <Select items={accessOptions} value={value.viewers === null ? 'default' : 'custom'} disabled={busy}
-        onValueChange={next => onChange({ ...value, viewers: next === 'custom' ? [...dashboard.defaultViewers] : null })}>
+      <Select items={accessOptions} value={access} disabled={busy}
+        onValueChange={next => onChange({ ...value, viewers: next === 'public' ? 'public' : next === 'custom' ? [...dashboard.defaultViewers] : null })}>
         <SelectTrigger><SelectValue /><ChevronDown size={15} aria-hidden="true" /></SelectTrigger>
         <SelectContent sideOffset={4}>
           {accessOptions.map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
         </SelectContent>
       </Select>
-      {value.viewers === null && <FieldDescription className="field-help">{dashboard.defaultViewers.length ? dashboard.defaultViewers.join(', ') : 'No default viewers are configured.'}</FieldDescription>}
+      {viewers === null && <FieldDescription className="field-help">{dashboard.defaultViewers.length ? dashboard.defaultViewers.join(', ') : 'No default viewers are configured.'}</FieldDescription>}
+      {viewers === 'public' && <FieldDescription className="field-help">Anyone can view this site and all its files without signing in.</FieldDescription>}
     </Field>
-    {value.viewers !== null && <CheckboxGroup className="choices" aria-label="Allowed viewers" value={viewers}
+    {Array.isArray(viewers) && <CheckboxGroup className="choices" aria-label="Allowed viewers" value={viewers}
       onValueChange={next => onChange({ ...value, viewers: next })}>
         {dashboard.viewers.map(name => <CheckField key={name} value={name}>{name}</CheckField>)}
-        {!viewers.some(name => dashboard.viewers.includes(name)) && <p className="field-help">Nobody can open this site until you grant viewer access.</p>}
+        {!siteAccounts.length && !viewers.some(name => dashboard.viewers.includes(name)) && <p className="field-help">Nobody can open this site until you grant viewer access.</p>}
       </CheckboxGroup>}
+    {viewers !== 'public' && siteAccounts.length > 0 && <p className="field-help">Site viewers include {siteAccounts.join(', ')}. Manage them in Accounts.</p>}
 
     <CheckField className="expiry-toggle" checked={expiryEnabled} onCheckedChange={next => {
       setExpiryEnabled(next === true);

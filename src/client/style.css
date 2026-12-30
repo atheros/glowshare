@@ -172,6 +172,11 @@ h2 { font-size: 1.15rem; font-weight: 660; line-height: 1.25; letter-spacing: -.
 .dialog-nav [data-selected] { color: var(--accent-text); background: var(--paper); border-color: var(--accent-border); }
 .dialog-body { padding: 19px 24px 22px; }
 .dialog-body .error, .dialog-body .upload-progress { margin-top: 13px; }
+.site-accounts { margin-top: 12px; padding: 0; }
+.site-accounts li { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; border-top: 1px solid var(--line); padding-block: 4px; }
+.site-accounts strong { flex: 1; min-width: 7em; overflow-wrap: anywhere; font-size: .875rem; }
+.new-account { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.new-account [data-slot='field'] + [data-slot='field'] { margin-top: 12px; }
 .delete-description { color: var(--muted); line-height: 1.55; }
 .delete-description strong { color: var(--ink); overflow-wrap: anywhere; }
 .actions { display: flex; align-items: center; gap: 9px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
@@ -226,6 +231,9 @@ h2 { font-size: 1.15rem; font-weight: 660; line-height: 1.25; letter-spacing: -.
   .site-actions { justify-content: flex-end; flex-wrap: wrap; }
   .dialog-heading { padding: 17px 15px 12px; }
   .dialog-nav { margin-inline: 15px; }
+  .dialog-nav button { padding-inline: 3px; font-size: .8125rem; }
+  .dialog-nav svg { display: none; }
+  .site-accounts li:has(.danger) strong { flex-basis: 100%; }
   .dialog-body { padding: 14px 15px 16px; }
   .signin-card { padding: 24px; }
   .signin-decoration { width: 126px; height: 126px; }
