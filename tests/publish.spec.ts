@@ -700,6 +700,28 @@ test('expires the share link and reclaims its files automatically', async ({ pag
   await expect.poll(async () => (await readdir(revisions)).sort(), { timeout: 9000 }).toEqual(before.sort());
 });
 
+test('creates a scoped token in the dashboard and only shows the secret once', async ({ page, server }) => {
+  await server.restart(undefined, { publishing: true, mcpDisabled: true });
+  await signIn(page, server.admin);
+  await publish(page, 'token-demo');
+  let dialog = await manage(page, 'token-demo');
+  await dialog.getByRole('checkbox', { name: server.publisher.username }).check();
+  await dialog.getByRole('button', { name: 'Save settings' }).click();
+  await expect(dialog).toBeHidden();
+  dialog = await manage(page, 'token-demo');
+  await dialog.getByRole('tab', { name: 'Tokens' }).click();
+  await dialog.getByLabel('Token name').fill('Review pipeline');
+  await dialog.getByRole('button', { name: 'Create token' }).click();
+  await expect(dialog.locator('code')).toHaveText(/^gs_[\w-]{43}$/);
+  await page.keyboard.press('Escape');
+  dialog = await manage(page, 'token-demo');
+  await dialog.getByRole('tab', { name: 'Tokens' }).click();
+  await expect(dialog.getByText('Review pipeline', { exact: false })).toBeVisible();
+  await expect(dialog.locator('code')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Revoke' }).click();
+  await expect(dialog.getByText('Review pipeline', { exact: false })).toHaveCount(0);
+});
+
 test('disabling a site blocks viewers and deployments across restart until restored', async ({ page, request, server }) => {
   const slug = 'paused-demo';
   const url = `${siteUrl}/s/${slug}/`;
