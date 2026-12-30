@@ -165,7 +165,7 @@ export function createApp(config: Config, auth: AuthConfig, storage: Storage, de
     }
     for (let attempt = 0; attempt < 3; attempt++) {
       const site = storage.find(id);
-      if (!site) return c.notFound();
+      if (!site?.enabled) return c.notFound();
       const proof = c.req.header('X-GlowShare-Proof');
       const probing = proof && c.req.method === 'HEAD' && pathname === `/s/${id}/` && deployments?.verify(site, proof);
       if (!probing && !await canView(c, site)) {
@@ -323,6 +323,11 @@ export function createApp(config: Config, auth: AuthConfig, storage: Storage, de
     return c.json(site, 201);
   });
   app.patch('/api/sites/:id', smallBody, async c => c.json(await storage.changeSettings(c.req.param('id'), settings(parseJson(await c.req.text())))));
+  app.patch('/api/sites/:id/availability', smallBody, async c => {
+    const change = z.strictObject({ enabled: z.boolean() }).safeParse(parseJson(await c.req.text()));
+    if (!change.success) throw new PublishError('Choose whether this site is enabled.');
+    return c.json(await storage.changeSettings(c.req.param('id'), change.data));
+  });
   app.post('/api/sites/:id/accounts', smallBody, async c => {
     const site = storage.find(c.req.param('id'));
     if (!site) throw new PublishError('This site is no longer available.', 404);

@@ -11,6 +11,7 @@ import { legacySiteSecurity } from './security.ts';
 
 const storedSiteSchema = z.object({
   ...siteSettingsSchema.shape,
+  enabled: z.boolean().default(true),
   viewerHashes: accounts.default({}),
   id: siteSlugSchema,
   instance: z.uuid().optional(),
@@ -26,6 +27,7 @@ const storedSiteSchema = z.object({
 });
 const siteIndexSchema = z.array(storedSiteSchema);
 export type StoredSite = z.infer<typeof storedSiteSchema>;
+type SiteChanges = SiteSettings | { security: SiteSecurity } | { enabled: boolean };
 
 const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
 function generateId() {
@@ -79,8 +81,8 @@ export class Storage {
     });
   }
 
-  private describe({ id, updatedAt, bytes, files, viewers, viewerHashes, publishers, expiresAt, security }: StoredSite): Site {
-    return { id, updatedAt, bytes, files: files.length, viewers, siteAccounts: Object.keys(viewerHashes),
+  private describe({ id, enabled, updatedAt, bytes, files, viewers, viewerHashes, publishers, expiresAt, security }: StoredSite): Site {
+    return { id, enabled, updatedAt, bytes, files: files.length, viewers, siteAccounts: Object.keys(viewerHashes),
       publishers, expiresAt, security, url: `${this.siteOrigin}/s/${id}/` };
   }
 
@@ -107,7 +109,7 @@ export class Storage {
       } else if (!old) {
         throw new PublishError('This site is no longer available.', 404);
       }
-      if (publisher && !old?.publishers.includes(publisher)) throw new PublishError('You cannot publish to this site.', 403);
+      if (publisher && (!old?.enabled || !old.publishers.includes(publisher))) throw new PublishError('You cannot publish to this site.', 403);
 
       if (old) options.deployment?.authorize(old);
       return withFiles(uploads, mode, async incoming => {
@@ -120,6 +122,7 @@ export class Storage {
         const revision = randomUUID();
         const destination = join(this.revisions, revision);
         const site: StoredSite = { ...(settings ?? old!), viewerHashes: old?.viewerHashes ?? {},
+          enabled: old?.enabled ?? true,
           instance: old?.instance ?? old?.revision ?? revision,
           manualRevision: options.deployment ? old?.manualRevision ?? old?.revision : revision,
           deploymentId: options.deployment?.id,
@@ -150,7 +153,7 @@ export class Storage {
     });
   }
 
-  changeSettings(id: string, settings: SiteSettings | { security: SiteSecurity }) {
+  changeSettings(id: string, settings: SiteChanges) {
     return this.update(id, () => settings);
   }
 
@@ -169,7 +172,7 @@ export class Storage {
     });
   }
 
-  private update(id: string, changes: (site: StoredSite) => SiteSettings | { security: SiteSecurity } | { viewerHashes: Record<string, string> }) {
+  private update(id: string, changes: (site: StoredSite) => SiteChanges | { viewerHashes: Record<string, string> }) {
     return this.run(async () => {
       const old = this.find(id);
       if (!old) throw new PublishError('This site is no longer available.', 404);

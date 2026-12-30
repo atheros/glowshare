@@ -54,6 +54,10 @@ MCP is enabled by default. Set `GS_MCP_DISABLED=true` and restart GlowShare to d
 
 Connect with Streamable HTTP at `/mcp` on the admin origin. Send the publisher account's HTTP Basic `Authorization` header using the client's secret configuration. Call `list_sites` to discover grants and `publish_files` to update one of those sites with named Base64 files. The tool accepts the same three update operations as the dashboard. [Tool schemas](../src/server/mcp.ts) · [MCP upload limit](../src/shared/contracts.ts)
 
+## Disable a site
+
+Turn off **Live** in a site's row to take the link and all its assets offline immediately. Visitors receive HTTP 404. The CLI and MCP cannot publish to the disabled site. Admins can still manage its files and settings. The existing expiry date still applies and will delete the site as scheduled. Choose **Disabled** on the Sites page to find it again. Turn **Live** back on to restore the same URL with the saved viewer and publisher grants.
+
 ## Publishing API
 
 Set `GS_PUBLISHING_API=true` to enable the CLI on the admin origin. It defaults to off.

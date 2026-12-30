@@ -12,7 +12,7 @@ export function Overview({ dashboard, now, publish }: {
   dashboard: WorkspaceData; now: number; publish: (files: File[]) => void;
 }) {
   const { sites, siteOrigin, mcpEnabled, publishingEnabled } = dashboard;
-  const publicCount = sites.filter(site => site.viewers === 'public').length;
+  const publicCount = sites.filter(site => site.enabled && site.viewers === 'public').length;
   const due = sites.filter(site => expiring(site, now)).length;
   const bytes = sites.reduce((sum, site) => sum + site.bytes, 0);
   const files = sites.reduce((sum, site) => sum + site.files, 0);

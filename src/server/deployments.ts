@@ -81,7 +81,7 @@ export class Deployments {
   }
 
   allowed(site: StoredSite | undefined, publisher: string, tokenId?: string) {
-    return !!site && Object.hasOwn(this.publishers, publisher) && site.publishers.includes(publisher) &&
+    return !!site?.enabled && Object.hasOwn(this.publishers, publisher) && site.publishers.includes(publisher) &&
       (!tokenId || this.tokens.allows(tokenId, site, publisher));
   }
 

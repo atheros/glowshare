@@ -700,6 +700,43 @@ test('expires the share link and reclaims its files automatically', async ({ pag
   await expect.poll(async () => (await readdir(revisions)).sort(), { timeout: 9000 }).toEqual(before.sort());
 });
 
+test('disabling a site blocks viewers and deployments across restart until restored', async ({ page, request, server }) => {
+  const slug = 'paused-demo';
+  const url = `${siteUrl}/s/${slug}/`;
+  const availability = `${adminUrl}/api/sites/${slug}/availability`;
+  const headers = { Origin: adminUrl };
+  await server.restart(undefined, { publishing: true });
+  try {
+    await signIn(page, server.admin);
+    await publishPanel(page).getByText('MCP publisher access').click();
+    await publishPanel(page).getByRole('checkbox', { name: server.publisher.username }).check();
+    await publishPanel(page).getByRole('combobox', { name: 'Viewer access' }).click();
+    await page.getByRole('option', { name: 'Anyone with the link' }).click();
+    await publish(page, slug, zip('site.zip', { 'index.html': 'live', 'asset.txt': 'asset' }));
+    const toggle = siteRow(page, slug).getByRole('switch', { name: `Enable ${slug}` });
+    await expect(toggle).toBeChecked();
+    expect((await request.patch(availability, { headers, data: { enabled: false } })).status()).toBe(401);
+    expect((await page.request.patch(availability, { headers, data: { enabled: 'false' } })).status()).toBe(400);
+    await toggle.press('Space');
+    await expect(toggle).not.toBeChecked();
+    await expect(siteRow(page, slug)).toContainText('Disabled');
+    expect((await request.get(url)).status()).toBe(404);
+    expect((await request.head(url)).status()).toBe(404);
+    expect((await request.get(url + 'asset.txt', { headers: viewerHeaders(server.defaultViewer) })).status()).toBe(404);
+    expect((await request.post(`${adminUrl}/api/v1/sites/${slug}/deployments`, { headers: viewerHeaders(server.publisher) })).status()).toBe(403);
+    await server.restart();
+    await signIn(page, server.admin);
+    await page.goto(adminUrl + '/dashboard/sites?filter=disabled');
+    await expect(toggle).not.toBeChecked();
+    expect((await request.get(url)).status()).toBe(404);
+    await toggle.click();
+    await expect(siteRow(page, slug)).toHaveCount(0);
+    expect(await (await request.get(url)).text()).toBe('live');
+    expect(await (await request.get(url + 'asset.txt')).text()).toBe('asset');
+    await page.request.delete(`${adminUrl}/api/sites/${slug}`, { headers });
+  } finally { await server.restart(); }
+});
+
 test('scopes MCP publishing to named grants and revokes access immediately', async ({ page, request, server }) => {
   await signIn(page, server.admin);
   const publication = page.getByRole('region', { name: 'New publication' });
@@ -739,6 +776,15 @@ test('scopes MCP publishing to named grants and revokes access immediately', asy
     const released = await request.get(`${siteUrl}/s/mcp-release/`, { headers });
     expect(await released.text()).toContain('MCP release');
     expect(released.headers()['content-security-policy']).toContain('https://releases.example');
+
+    const toggle = siteRow(page, 'mcp-release').getByRole('switch');
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    expect((await request.get(`${siteUrl}/s/mcp-release/`, { headers })).status()).toBe(404);
+    expect((await client.callTool({ name: 'list_sites' })).structuredContent).toEqual({ sites: [] });
+    expect((await publishTo(client, 'mcp-release')).isError).toBe(true);
+    await toggle.click();
+    await expect(toggle).toBeChecked();
 
     const dialog = await manage(page, 'mcp-release');
     await dialog.getByRole('checkbox', { name: server.publisher.username }).uncheck();
@@ -873,10 +919,11 @@ test('preserves legacy sites in report-only mode until the admin enables enforce
   await publish(page, 'legacy-build', probe);
   await server.restart(async () => {
     const path = join(server.dataDir, 'sites.json');
-    const records: { id: string; security?: unknown; viewerHashes?: unknown }[] = JSON.parse(await readFile(path, 'utf8'));
+    const records: { id: string; security?: unknown; viewerHashes?: unknown; enabled?: boolean }[] = JSON.parse(await readFile(path, 'utf8'));
     const legacy = records.find(site => site.id === 'legacy-build')!;
     delete legacy.security;
     delete legacy.viewerHashes;
+    delete legacy.enabled;
     await writeFile(path, JSON.stringify(records));
   });
   await signIn(page, server.admin);

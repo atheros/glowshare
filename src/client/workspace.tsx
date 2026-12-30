@@ -3,10 +3,11 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@ui-sdk/react
 import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field';
 import { Input, InputGroup } from '@ui-sdk/react/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@ui-sdk/react/select';
+import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
 import { createToaster, Toast, ToastRegion, ToastTitle } from '@ui-sdk/react/toast';
 import { ArrowUpRight, Check, ChevronDown, CircleAlert, Clock3, Copy, Globe2, Layers3, LockKeyhole, LogOut, Upload, Zap } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { defaultSiteSecurity, expiryWarningMs, maxSlugLength, okSchema, publishSlugSchema, type Site, type SiteSettings } from '../shared/contracts.ts';
+import { defaultSiteSecurity, expiryWarningMs, maxSlugLength, okSchema, publishSlugSchema, siteSchema, type Site, type SiteSettings } from '../shared/contracts.ts';
 import { type WorkspaceData as Dashboard, api, errorMessage, RequestError, upload } from './api.ts';
 import { Brand } from './brand.tsx';
 import { AccessFields, FilePicker, formatBytes, settingsFromForm, uploadError, UploadProgress } from './fields.tsx';
@@ -92,18 +93,43 @@ function SiteRow({ site, dashboard, now, saved, deleted, signedOut, copied, copy
   const soon = expiring(site, now);
   const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const AccessIcon = site.viewers === 'public' ? Globe2 : LockKeyhole;
+  const [changing, setChanging] = useState(false);
+  const [error, setError] = useState('');
+  async function changeAvailability(enabled: boolean) {
+    setChanging(true);
+    setError('');
+    try {
+      const updated = await api(`/sites/${site.id}/availability`, siteSchema, 'PATCH', { enabled });
+      saved(updated, `${enabled ? 'Enabled' : 'Disabled'} ${site.id}.`);
+    } catch (error) {
+      if (error instanceof RequestError && error.status === 401) signedOut();
+      else setError(errorMessage(error));
+    } finally { setChanging(false); }
+  }
   return <li id={`site-${site.id}`} className="site-row">
     <div className="site-identity">
       <div className="site-icon"><Globe2 size={21} strokeWidth={1.6} /></div>
       <div className="site-details"><h3>{site.id}</h3><p title={site.url}>{site.url}</p></div>
     </div>
     <div className="site-meta">
-      <span className="site-tag"><AccessIcon size={13} />{accessLabel(site, dashboard)}</span>
+      {site.enabled ? <span className="site-tag"><AccessIcon size={13} />{accessLabel(site, dashboard)}</span>
+        : <span className="site-tag disabled-site">Disabled</span>}
       {expires && <span className={`site-tag${soon ? ' expiring' : ''}`}><Clock3 size={13} /><time dateTime={site.expiresAt!}>Expires {dateTime.format(expires)}</time></span>}
       <span className="file-meta">{site.files} {site.files === 1 ? 'file' : 'files'} · {formatBytes(site.bytes)}</span>
     </div>
     <div className="site-actions">
-      <Button render={<a href={site.url} target="_blank" rel="noopener noreferrer" />} className="button quiet">Open <ArrowUpRight size={15} /></Button>
+      <label className="availability">
+        <Switch checked={site.enabled} aria-label={`Enable ${site.id}`} aria-busy={changing}
+          data-agent-confirm={`${site.enabled ? 'Disable' : 'Enable'} ${site.id}`}
+          onCheckedChange={(next, details) => {
+            details.cancel();
+            if (!changing) void changeAvailability(next);
+          }}>
+          <SwitchThumb />
+        </Switch>
+        Live
+      </label>
+      {site.enabled && <Button render={<a href={site.url} target="_blank" rel="noopener noreferrer" />} className="button quiet">Open <ArrowUpRight size={15} /></Button>}
       <Button className="button quiet" onClick={copyLink}>
         <span className="copy-link-label">
           <span aria-hidden={copied}>Copy link</span>
@@ -113,6 +139,7 @@ function SiteRow({ site, dashboard, now, saved, deleted, signedOut, copied, copy
       </Button>
       <ManageSite site={site} dashboard={dashboard} saved={saved} deleted={deleted} signedOut={signedOut} />
     </div>
+    {error && <p className="error" role="alert">{error}</p>}
   </li>;
 }
 
@@ -120,12 +147,14 @@ const filters = [
   { value: 'all', label: 'All sites' },
   { value: 'public', label: 'Public' },
   { value: 'restricted', label: 'Restricted' },
+  { value: 'disabled', label: 'Disabled' },
   { value: 'expiring', label: 'Expiring in 24 hours' },
 ];
 
 function matches(site: Site, filter: string, now: number) {
-  if (filter === 'public') return site.viewers === 'public';
-  if (filter === 'restricted') return site.viewers !== 'public';
+  if (filter === 'public') return site.enabled && site.viewers === 'public';
+  if (filter === 'restricted') return site.enabled && site.viewers !== 'public';
+  if (filter === 'disabled') return !site.enabled;
   if (filter === 'expiring') return expiring(site, now);
   return true;
 }

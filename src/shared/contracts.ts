@@ -34,6 +34,7 @@ export type SiteSettings = z.infer<typeof siteSettingsSchema>;
 const httpUrl = z.url({ protocol: /^https?$/ });
 export const siteSchema = z.object({
   ...siteSettingsSchema.shape,
+  enabled: z.boolean(),
   siteAccounts: z.array(z.string()),
   id: siteSlugSchema,
   url: httpUrl,

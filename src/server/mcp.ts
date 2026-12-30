@@ -25,7 +25,7 @@ export async function handleMcp(request: Request, name: string, storage: Storage
     description: 'List sites this publisher can update.',
     annotations: { readOnlyHint: true },
   }, () => {
-    const sites = storage.list().filter(site => site.publishers.includes(name)).map(({ id, url, expiresAt }) => ({ id, url, expiresAt }));
+    const sites = storage.list().filter(site => site.enabled && site.publishers.includes(name)).map(({ id, url, expiresAt }) => ({ id, url, expiresAt }));
     return { content: [{ type: 'text', text: JSON.stringify(sites) }], structuredContent: { sites } };
   });
 
@@ -38,7 +38,8 @@ export async function handleMcp(request: Request, name: string, storage: Storage
     },
   }, async ({ siteId, mode, files }) => {
     try {
-      if (!storage.find(siteId)?.publishers.includes(name)) throw new PublishError('You cannot publish to this site.', 403);
+      const site = storage.find(siteId);
+      if (!site?.enabled || !site.publishers.includes(name)) throw new PublishError('You cannot publish to this site.', 403);
       let total = 0;
       const uploads = files.map(({ name, base64 }) => {
         const content = fileContentSchema.safeParse(base64);
