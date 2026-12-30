@@ -9,8 +9,8 @@ import { Input } from '@ui-sdk/react/input';
 import { Layers3 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { dashboardSchema, okSchema, type Dashboard } from '../shared/contracts.ts';
-import { api, errorMessage, RequestError } from './api.ts';
+import { okSchema } from '../shared/contracts.ts';
+import { workspaceSchema, type WorkspaceData as Dashboard, api, errorMessage, RequestError } from './api.ts';
 import { Brand } from './brand.tsx';
 
 const Workspace = lazy(() => import('./workspace.tsx'));
@@ -25,7 +25,7 @@ function Login({ signedIn }: { signedIn: (dashboard: Dashboard) => void }) {
     try {
       const form = new FormData(event.currentTarget);
       await api('/login', okSchema, 'POST', { username: form.get('username'), password: form.get('password') });
-      signedIn(await api('/dashboard', dashboardSchema));
+      signedIn(await api('/dashboard', workspaceSchema));
     } catch (error) { setError(errorMessage(error)); }
     finally { setBusy(false); }
   }
@@ -56,7 +56,7 @@ function App() {
   const [dashboard, setDashboard] = useState<Dashboard | null | undefined>(undefined);
   const [failed, setFailed] = useState(false);
   function connect() {
-    void api('/dashboard', dashboardSchema).then(setDashboard, (error: unknown) => {
+    void api('/dashboard', workspaceSchema).then(setDashboard, (error: unknown) => {
       if (error instanceof RequestError && error.status === 401) setDashboard(null);
       else setFailed(true);
     });

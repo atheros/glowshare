@@ -7,8 +7,9 @@ import { Radio, RadioGroup, RadioIndicator } from '@ui-sdk/react/radio';
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs';
 import { FolderOpen, Settings2, ShieldCheck, Trash2, Users, X } from 'lucide-react';
 import { useId, useRef, useState, type FormEvent } from 'react';
-import { emptyResponseSchema, siteSchema, type Dashboard, type Site, type SiteSettings, type UpdateMode } from '../shared/contracts.ts';
-import { api, errorMessage, RequestError, upload } from './api.ts';
+import { emptyResponseSchema, siteSchema, type Site, type SiteSettings, type UpdateMode } from '../shared/contracts.ts';
+import { DeploymentTokens } from './tokens.tsx';
+import { type WorkspaceData as Dashboard, api, errorMessage, RequestError, upload } from './api.ts';
 import { AccessFields, CheckField, FilePicker, settingsFromForm, uploadError, UploadProgress } from './fields.tsx';
 import { SecurityFields, securityFromForm } from './security.tsx';
 
@@ -90,7 +91,12 @@ function ManagementForms({ site, dashboard, busy, setBusy, saved, deleted, signe
       <TabsTab value="security" disabled={busy}><ShieldCheck size={16} aria-hidden="true" />Security</TabsTab>
       <TabsTab value="files" disabled={busy}><FolderOpen size={16} aria-hidden="true" />Files</TabsTab>
       <TabsTab value="accounts" disabled={busy}><Users size={16} aria-hidden="true" />Accounts</TabsTab>
+      {dashboard.publishingEnabled && <TabsTab value="tokens" disabled={busy}>Tokens</TabsTab>}
     </TabsList>
+    {dashboard.publishingEnabled && <TabsPanel className="dialog-body" value="tokens">
+      <DeploymentTokens site={site} busy={busy} perform={perform} />
+      {error && <p className="error" role="alert">{error}</p>}
+    </TabsPanel>}
     <TabsPanel className="dialog-body" value="settings" keepMounted>
       <form onSubmit={event => {
         event.preventDefault();

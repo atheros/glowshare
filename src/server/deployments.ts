@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { Tokens } from './tokens.ts';
 import { uploadLimit } from '../shared/contracts.ts';
 import { PublishError } from './files.ts';
 import type { Storage, StoredSite } from './storage.ts';
@@ -13,6 +14,7 @@ interface Job {
   base: string;
   publisher: string;
   sequence: number;
+  tokenId?: string;
   bytes: number;
   state: 'queued' | 'publishing' | 'published' | 'failed' | 'superseded';
   revision?: string;
@@ -23,6 +25,7 @@ const retention = 7 * 86400_000;
 const pending = (job: Job) => job.state === 'queued' || job.state === 'publishing';
 
 export class Deployments {
+  readonly tokens: Tokens;
   private readonly directory: string;
   private readonly storage: Storage;
   private readonly publishers: Record<string, string>;
@@ -32,6 +35,7 @@ export class Deployments {
   private sequence = 0;
 
   constructor(root: string, storage: Storage, publishers: Record<string, string>) {
+    this.tokens = new Tokens(root);
     this.directory = join(root, 'deployments');
     this.storage = storage;
     this.publishers = publishers;
@@ -76,11 +80,12 @@ export class Deployments {
     this.jobs.set(job.id, job);
   }
 
-  allowed(site: StoredSite | undefined, publisher: string) {
-    return !!site && Object.hasOwn(this.publishers, publisher) && site.publishers.includes(publisher);
+  allowed(site: StoredSite | undefined, publisher: string, tokenId?: string) {
+    return !!site && Object.hasOwn(this.publishers, publisher) && site.publishers.includes(publisher) &&
+      (!tokenId || this.tokens.allows(tokenId, site, publisher));
   }
 
-  async accept(site: StoredSite, publisher: string, archive: File) {
+  async accept(site: StoredSite, publisher: string, archive: File, tokenId?: string) {
     if (!archive.size || archive.size > uploadLimit) throw new PublishError('Upload a non-empty ZIP up to 128 MiB.', 413);
     const queue = [...this.jobs.values()].filter(pending);
     if (queue.length >= 16 || queue.reduce((total, job) => total + job.bytes, archive.size) > 4 * uploadLimit) {
@@ -89,9 +94,9 @@ export class Deployments {
     const id = `dep_${randomUUID()}`;
     try {
       await writeFile(this.path(id, 'zip'), archive.stream(), { flush: true, mode: 0o600 });
-      if (this.storage.find(site.id) !== site || !this.allowed(site, publisher)) throw new PublishError('Site changed.', 409);
+      if (this.storage.find(site.id) !== site || !this.allowed(site, publisher, tokenId)) throw new PublishError('Site changed.', 409);
       await this.save({
-        id, site: site.id, publisher, state: 'queued', sequence: ++this.sequence, bytes: archive.size,
+        id, site: site.id, publisher, tokenId, state: 'queued', sequence: ++this.sequence, bytes: archive.size,
         instance: site.instance ?? site.revision, base: site.manualRevision ?? site.revision,
       });
     } catch (error) {
@@ -120,7 +125,7 @@ export class Deployments {
       await this.save({ ...job, state: 'publishing' });
       const site = this.storage.find(job.site);
       const authorize = (current: StoredSite) => {
-        if (!this.allowed(current, job.publisher) || (current.instance ?? current.revision) !== job.instance) {
+        if (!this.allowed(current, job.publisher, job.tokenId) || (current.instance ?? current.revision) !== job.instance) {
           throw new PublishError('Publisher access lost.', 403);
         }
         if ((current.manualRevision ?? current.revision) !== job.base) throw new PublishError('Superseded.', 409);

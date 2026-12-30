@@ -11,6 +11,13 @@ async function credentials(host: string) {
 }
 
 async function authorization(host: string) {
+  const token = process.env.GLOWSHARE_TOKEN;
+  if (token !== undefined) {
+    const trusted = process.env.GLOWSHARE_ORIGIN;
+    if (!trusted || origin(trusted, 'GLOWSHARE_ORIGIN') !== host) throw new Error('Target does not match GLOWSHARE_ORIGIN.');
+    if (!/^gs_[\w-]{43}$/.test(token)) throw new Error('Invalid GLOWSHARE_TOKEN.');
+    return `Bearer ${token}`;
+  }
   const saved = await (await credentials(host)).getPassword();
   if (!saved) throw new Error('Run glowshare login with the admin origin first.');
   return saved;
@@ -50,6 +57,10 @@ async function main() {
     return;
   }
   if (command === 'login') {
+    if (process.env.GLOWSHARE_TOKEN !== undefined) {
+      await result(await request(host, 'publisher', await authorization(host)));
+      return;
+    }
     if (!process.stdin.isTTY) throw new Error('Interactive login requires a terminal.');
     const name = await input({ message: 'Publisher name', required: true });
     const secret = await password({ message: 'Publisher password' });

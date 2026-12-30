@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { defaultSiteSecurity, publishSlugSchema, siteSettingsSchema, siteSlugSchema, updateModeSchema, uploadLimit } from '../shared/contracts.ts';
 import { accountName, AuthenticationBusyError, basicCredentials, createAuthenticator, createPasswordVerifier, Sessions, type AuthConfig } from './auth.ts';
 import type { readConfig } from './config.ts';
+import { tokenInput } from './tokens.ts';
 import type { Deployments } from './deployments.ts';
 import { PublishError, safePath } from './files.ts';
 import { handleMcp } from './mcp.ts';
@@ -21,7 +22,7 @@ import type { Storage, StoredSite } from './storage.ts';
 type Config = ReturnType<typeof readConfig>;
 type AppEnv = {
   Bindings: { remoteAddress?: string };
-  Variables: { admin: string; publisher: string; rateClient: string | null };
+  Variables: { admin: string; publisher: string; tokenId?: string; rateClient: string | null };
 };
 
 const loginSchema = z.strictObject({ username: z.string().min(1).max(64), password: z.string().min(1).max(72) });
@@ -227,6 +228,17 @@ export function createApp(config: Config, auth: AuthConfig, storage: Storage, de
   const publisherAuthRate = createRateLimit(rateLimits.basicAuth);
   if (deployments) {
     app.use('/api/v1/*', async (c, next) => {
+      const bearer = /^Bearer (gs_[\w-]{43})$/i.exec(c.req.header('authorization') ?? '');
+      if (bearer) {
+        const token = deployments.tokens.authenticate(bearer[1]);
+        if (!token || !Object.hasOwn(auth.publishers, token.publisher)) {
+          publisherAuthRate(c.get('rateClient'));
+          return c.json({ error: 'Invalid deployment token.' }, 401);
+        }
+        c.set('publisher', token.publisher);
+        c.set('tokenId', token.id);
+        return next();
+      }
       const credentials = basicCredentials(c.req.header('authorization'));
       if (!credentials || !await verifyPublisher(credentials.name, credentials.password, () => publisherAuthRate(c.get('rateClient')))) {
         return c.json({ error: 'Publisher authentication required.' }, 401);
@@ -236,26 +248,26 @@ export function createApp(config: Config, auth: AuthConfig, storage: Storage, de
     });
     app.get('/api/v1/publisher', c => c.json({ name: c.get('publisher') }));
     app.get('/api/v1/sites', c => c.json({ sites: storage.list()
-      .filter(site => deployments.allowed(storage.find(site.id), c.get('publisher')))
+      .filter(site => deployments.allowed(storage.find(site.id), c.get('publisher'), c.get('tokenId')))
       .map(({ id, expiresAt }) => ({ id, expiresAt })) }));
-    const destination = (id: string, publisher: string) => {
+    const destination = (id: string, publisher: string, tokenId?: string) => {
       const site = storage.find(id);
-      if (!site || !deployments.allowed(site, publisher)) throw new PublishError('Publishing access denied.', 403);
+      if (!site || !deployments.allowed(site, publisher, tokenId)) throw new PublishError('Publishing access denied.', 403);
       return site;
     };
     app.post('/api/v1/sites/:site/deployments', limitUploads, formLimit, async c => {
       const publisher = c.get('publisher');
-      const site = destination(c.req.param('site'), publisher);
+      const site = destination(c.req.param('site'), publisher, c.get('tokenId'));
       const form = await c.req.raw.formData().catch(() => { throw new PublishError('Expected a multipart archive.'); });
       const archive = form.get('archive');
       if (!(archive instanceof File) || [...form.keys()].length !== 1 || !/\.zip$/i.test(archive.name)) {
         throw new PublishError('Provide one archive ZIP.');
       }
-      return c.json(await deployments.accept(site, publisher, archive), 202);
+      return c.json(await deployments.accept(site, publisher, archive, c.get('tokenId')), 202);
     });
     app.get('/api/v1/sites/:site/deployments/:id', c => {
       const publisher = c.get('publisher');
-      const site = destination(c.req.param('site'), publisher);
+      const site = destination(c.req.param('site'), publisher, c.get('tokenId'));
       return c.json(deployments.status(site, c.req.param('id'), publisher, config.siteOrigin.origin));
     });
     app.all('/api/v1/*', c => c.notFound());
@@ -267,6 +279,27 @@ export function createApp(config: Config, auth: AuthConfig, storage: Storage, de
     c.set('admin', admin);
     await next();
   });
+
+  if (deployments) {
+    const siteForTokens = (id: string) => {
+      const site = storage.find(id);
+      if (!site) throw new PublishError('Site unavailable.', 404);
+      return site;
+    };
+    app.get('/api/sites/:id/tokens', c => c.json(deployments.tokens.list(siteForTokens(c.req.param('id')))));
+    app.post('/api/sites/:id/tokens', smallBody, async c => {
+      const input = tokenInput.safeParse(parseJson(await c.req.text()));
+      const site = siteForTokens(c.req.param('id'));
+      if (!input.success || !deployments.allowed(site, input.data.publisher)) {
+        throw new PublishError('Choose a name and a publisher with access to this site.');
+      }
+      return c.json(deployments.tokens.create(site, input.data), 201);
+    });
+    app.delete('/api/sites/:id/tokens/:token', c => {
+      deployments.tokens.revoke(siteForTokens(c.req.param('id')), c.req.param('token'));
+      return c.body(null, 204);
+    });
+  }
 
   app.post('/api/logout', c => {
     sessions.revoke(getCookie(c, cookie));

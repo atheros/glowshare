@@ -167,11 +167,13 @@ h2 { font-size: 1.15rem; font-weight: 660; line-height: 1.25; letter-spacing: -.
 .dialog-heading h2 { font-size: 1.35rem; }
 .dialog-heading .site-id { margin-top: 5px; color: var(--muted); font: .875rem ui-monospace, monospace; overflow-wrap: anywhere; }
 .dialog-heading .icon-button { margin: -2px -4px 0 0; }
-.dialog-nav { display: flex; gap: 3px; padding: 4px; margin: 0 24px; background: var(--sand-3); }
+.dialog-nav { display: flex; flex-wrap: wrap; gap: 3px; padding: 4px; margin: 0 24px; background: var(--sand-3); }
 .dialog-nav button { display: flex; align-items: center; justify-content: center; gap: 7px; flex: 1; min-height: 35px; padding: 6px 9px; border: 1px solid transparent; color: var(--muted); background: none; font-size: .875rem; font-weight: 580; }
 .dialog-nav [data-selected] { color: var(--accent-text); background: var(--paper); border-color: var(--accent-border); }
 .dialog-body { padding: 19px 24px 22px; }
 .dialog-body .error, .dialog-body .upload-progress { margin-top: 13px; }
+.dialog-body code { display: block; overflow-wrap: anywhere; padding: 10px; background: var(--accent-tint); }
+.site-accounts .field-help { display: block; font-weight: normal; }
 .site-accounts { margin-top: 12px; padding: 0; }
 .site-accounts li { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; border-top: 1px solid var(--line); padding-block: 4px; }
 .site-accounts strong { flex: 1; min-width: 7em; overflow-wrap: anywhere; font-size: .875rem; }

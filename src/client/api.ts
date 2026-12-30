@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { siteSchema, type Site } from '../shared/contracts.ts';
+import { dashboardSchema, siteSchema, type Site } from '../shared/contracts.ts';
+
+export const workspaceSchema = dashboardSchema.extend({ publishingEnabled: z.boolean() });
+export type WorkspaceData = z.infer<typeof workspaceSchema>;
 
 export class RequestError extends Error {
   readonly status: number;

@@ -1,3 +1,6 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { resolve } from 'node:path';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, type APIRequestContext } from '@playwright/test';
@@ -11,11 +14,11 @@ const target = { host: adminUrl, site: 'cli-test', name: 'demo' };
 const archive = zipSync({ 'index.html': strToU8('new release') });
 const headers = { Origin: adminUrl };
 
-async function createSite(request: APIRequestContext, admin: { username: string; password: string }, publisher: string) {
+async function createSite(request: APIRequestContext, admin: { username: string; password: string }, publisher: string, slug = target.site) {
   const { username, password } = admin;
   expect((await request.post(`${adminUrl}/api/login`, { headers, data: { username, password } })).ok()).toBe(true);
   const created = await request.post(`${adminUrl}/api/sites`, { headers, multipart: {
-    slug: target.site, settings: JSON.stringify({ publishers: [publisher], viewers: 'public', expiresAt: null }),
+    slug, settings: JSON.stringify({ publishers: [publisher], viewers: 'public', expiresAt: null }),
     files: { name: 'old.txt', mimeType: 'text/plain', buffer: Buffer.from('old') },
   } });
   expect(created.status()).toBe(201);
@@ -100,4 +103,57 @@ test('withholds the URL on stale 200s and gives the exact resume command', async
   try {
     await expect(check(target, 'secret', 'dep_test', true, 1)).rejects.toThrow(/^Timed out. Resume with glowshare status dep_test --target demo --wait$/);
   } finally { globalThis.fetch = original; }
+});
+
+const cli = promisify(execFile);
+const bin = resolve('cli/dist/index.js');
+
+test('CI login binds tokens to the exact origin, site, grant, expiry and revocation', async ({ request, server }, info) => {
+  await server.restart(undefined, { publishing: true, mcpDisabled: true });
+  const site = 'ci-demo';
+  const publisher = server.publisher.username;
+  const path = `${adminUrl}/api/sites/${site}/tokens`;
+  try {
+    await createSite(request, server.admin, publisher, site);
+    await createSite(request, server.admin, publisher, 'other-ci');
+    const create = (expiresAt: string | null) => request.post(path, { headers, data: { publisher, name: 'CI', expiresAt } });
+    expect((await create(new Date(0).toISOString())).status()).toBe(400);
+    const { secret, id } = await (await create(null)).json();
+    const env = { ...process.env, GLOWSHARE_TOKEN: secret, GLOWSHARE_ORIGIN: adminUrl };
+    const login = (host: string) => cli(process.execPath, [bin, 'login', host], { env });
+    expect((await login(adminUrl)).stdout).toBe('');
+    await expect(login('https://another.example.test')).rejects.toMatchObject({ stderr: expect.stringContaining('Target does not match GLOWSHARE_ORIGIN.') });
+    const auth = `Bearer ${secret}`;
+    expect((await result(await publisherRequest(adminUrl, 'sites', auth))).sites).toEqual([{ id: site, expiresAt: null }]);
+    await expect(submit({ ...target, site: 'other-ci' }, auth, archive)).rejects.toThrow(/403/);
+    const list = await (await request.get(path)).json();
+    expect(list[0].lastUsed).toBeTruthy();
+    expect(JSON.stringify(list)).not.toContain(secret);
+    expect(await readFile(join(server.dataDir, 'deployment-tokens.json'), 'utf8')).not.toContain(secret);
+
+    const cwd = info.outputPath('ci');
+    await mkdir(cwd, { recursive: true });
+    await writeFile(join(cwd, '.glowshare.json'), JSON.stringify({ targets: { demo: { host: adminUrl, site, source: 'app.zip' } } }));
+    await writeFile(join(cwd, 'app.zip'), archive);
+    const run = await cli(process.execPath, [bin, 'deploy', '--no-wait'], { env, cwd });
+    expect(run.stdout.trim()).toMatch(/^dep_[\w-]+$/);
+    expect(run.stderr).not.toContain(secret);
+    expect(run.stderr).not.toContain('/s/');
+    expect((await cli(process.execPath, [bin, 'status', run.stdout.trim(), '--wait'], { env, cwd })).stdout.trim()).toBe(`${adminUrl}/s/${site}/`);
+    expect((await request.delete(`${path}/${id}`, { headers })).status()).toBe(204);
+    expect((await publisherRequest(adminUrl, 'publisher', auth)).status).toBe(401);
+    const queuedId = 'dep_00000000-0000-4000-8000-000000000000';
+    const dir = join(server.dataDir, 'deployments');
+    const record = join(dir, `${queuedId}.json`);
+    await server.restart(async () => {
+      const job = JSON.parse(await readFile(join(dir, `${run.stdout.trim()}.json`), 'utf8'));
+      await writeFile(record, JSON.stringify({ ...job, id: queuedId, state: 'queued', finished: undefined, revision: undefined }));
+      await writeFile(join(dir, `${queuedId}.zip`), archive);
+    }, { publishing: true, mcpDisabled: true });
+    await expect.poll(async () => JSON.parse(await readFile(record, 'utf8')).state).toBe('failed');
+    const { username, password } = server.admin;
+    await request.post(`${adminUrl}/api/login`, { headers, data: { username, password } });
+    const expiring = await (await create(new Date(Date.now() + 500).toISOString())).json();
+    await expect.poll(async () => (await publisherRequest(adminUrl, 'publisher', `Bearer ${expiring.secret}`)).status).toBe(401);
+  } finally { await server.restart(); }
 });
