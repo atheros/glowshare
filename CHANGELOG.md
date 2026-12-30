@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/atheros/glowshare/compare/v0.1.1...v0.2.0) (2026-12-30)
+
+
+### Features
+
+* support public links and per-site viewer accounts ([#6](https://github.com/atheros/glowshare/issues/6)) ([a30a76c](https://github.com/atheros/glowshare/commit/a30a76cb87d50dffdee415afd08cb6e0f9308060))
+
 ## [0.1.1](https://github.com/atheros/glowshare/compare/v0.1.0...v0.1.1) (2026-12-30)
 
 
