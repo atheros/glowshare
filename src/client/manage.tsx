@@ -9,7 +9,7 @@ import { FolderOpen, Settings2, ShieldCheck, Trash2, Users, X } from 'lucide-rea
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { emptyResponseSchema, siteSchema, type Dashboard, type Site, type SiteSettings, type UpdateMode } from '../shared/contracts.ts';
 import { api, errorMessage, RequestError, upload } from './api.ts';
-import { AccessFields, FilePicker, settingsFromForm, uploadError, UploadProgress } from './fields.tsx';
+import { AccessFields, CheckField, FilePicker, settingsFromForm, uploadError, UploadProgress } from './fields.tsx';
 import { SecurityFields, securityFromForm } from './security.tsx';
 
 const modes = [
@@ -101,6 +101,12 @@ function ManagementForms({ site, dashboard, busy, setBusy, saved, deleted, signe
         });
       }}>
         <AccessFields dashboard={dashboard} value={settings} onChange={setSettings} busy={busy} siteAccounts={site.siteAccounts} />
+        {!dashboard.mcpEnabled && dashboard.publishers.length > 0 && <fieldset disabled={busy} className="choices publishers">
+          <legend className="field-label">CLI publishers</legend>
+          {dashboard.publishers.map(name => <CheckField key={name} checked={settings.publishers.includes(name)}
+            onCheckedChange={checked => setSettings({ ...settings, publishers: checked
+              ? [...settings.publishers, name] : settings.publishers.filter(item => item !== name) })}>{name}</CheckField>)}
+        </fieldset>}
         {error && <p className="error" role="alert">{error}</p>}
         <div className="actions split">
           <AlertDialog dismissible={!busy} onOpenChange={() => setDeleteError('')}>

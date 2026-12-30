@@ -45,8 +45,8 @@ async function makeServer() {
   }));
   let child: ChildProcess | undefined;
 
-  async function start({ trustProxy = false, siteOrigin, mcpDisabled }: {
-    trustProxy?: boolean; siteOrigin?: string; mcpDisabled?: boolean;
+  async function start({ trustProxy = false, siteOrigin, mcpDisabled, publishing = false }: {
+    trustProxy?: boolean; siteOrigin?: string; mcpDisabled?: boolean; publishing?: boolean;
   } = {}) {
     let output = '';
     let startupError: Error | undefined;
@@ -54,7 +54,7 @@ async function makeServer() {
       env: {
         ...process.env, ...testEnvironment, GS_TRUST_PROXY: String(trustProxy),
         HOST: config.bind, GS_ADMIN_ORIGIN: adminUrl, GS_SITE_ORIGIN: siteOrigin,
-        GS_MCP_DISABLED: mcpDisabled?.toString(), GS_AUTH_FILE: authFile, GS_DATA_DIR: dataDir,
+        GS_PUBLISHING_API: String(publishing), GS_MCP_DISABLED: mcpDisabled?.toString(), GS_AUTH_FILE: authFile, GS_DATA_DIR: dataDir,
       },
       windowsHide: true,
     };

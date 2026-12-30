@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { defaultSiteSecurity, publishSlugSchema, siteSettingsSchema, siteSlugSchema, updateModeSchema, uploadLimit } from '../shared/contracts.ts';
 import { accountName, AuthenticationBusyError, basicCredentials, createAuthenticator, createPasswordVerifier, Sessions, type AuthConfig } from './auth.ts';
 import type { readConfig } from './config.ts';
+import type { Deployments } from './deployments.ts';
 import { PublishError, safePath } from './files.ts';
 import { handleMcp } from './mcp.ts';
 import { createRateLimit, rateLimitClient, RateLimited, rateLimits } from './rate-limit.ts';
@@ -51,7 +52,7 @@ function fileResponse(c: Context<AppEnv>, name: string, bytes: number, body: Rea
   return c.newResponse(body, 200, { 'Content-Type': contentType(mime) || mime, 'Content-Length': String(bytes) });
 }
 
-export function createApp(config: Config, auth: AuthConfig, storage: Storage) {
+export function createApp(config: Config, auth: AuthConfig, storage: Storage, deployments?: Deployments) {
   const app = new Hono<AppEnv>();
   const sessions = new Sessions();
   const verifyAdmin = createAuthenticator(auth.admins);
@@ -126,6 +127,11 @@ export function createApp(config: Config, auth: AuthConfig, storage: Storage) {
     }
     c.header('Content-Security-Policy', "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
     if (path !== '/health') dashboardRate(client);
+    if (path.startsWith('/api/v1/')) {
+      if (!deployments) return c.notFound();
+      if (c.req.header('origin') && c.req.header('origin') !== config.adminOrigin.origin) return c.notFound();
+      return next();
+    }
     if (path.startsWith('/api/') && !['GET', 'HEAD'].includes(c.req.method) && c.req.header('origin') !== config.adminOrigin.origin) {
       return c.json({ error: 'The request origin was rejected.' }, 403);
     }
@@ -159,7 +165,9 @@ export function createApp(config: Config, auth: AuthConfig, storage: Storage) {
     for (let attempt = 0; attempt < 3; attempt++) {
       const site = storage.find(id);
       if (!site) return c.notFound();
-      if (!await canView(c, site)) {
+      const proof = c.req.header('X-GlowShare-Proof');
+      const probing = proof && c.req.method === 'HEAD' && pathname === `/s/${id}/` && deployments?.verify(site, proof);
+      if (!probing && !await canView(c, site)) {
         c.header('WWW-Authenticate', `Basic realm="GlowShare: ${id}", charset="UTF-8"`);
         return c.text('Sign in with a viewer account that has access to this site.', 401);
       }
@@ -170,6 +178,12 @@ export function createApp(config: Config, auth: AuthConfig, storage: Storage) {
       if (file === 'changed') continue;
       if (file === 'redirect') return c.redirect(`${pathname}/${url.search}`, 308);
       if (!file) return c.notFound();
+      c.header('X-GlowShare-Revision', site.revision);
+      if (probing) {
+        await file.handle.close();
+        if (storage.find(id) !== site) continue;
+        return c.body(null, 204);
+      }
       let html: Buffer<ArrayBuffer> | undefined;
       if (lookup(file.name) === 'text/html' && file.bytes <= maxHashedHtmlBytes) {
         try { html = await file.handle.readFile(); }
@@ -209,6 +223,44 @@ export function createApp(config: Config, auth: AuthConfig, storage: Storage) {
     return c.json({ ok: true });
   });
 
+  const verifyPublisher = createAuthenticator(auth.publishers);
+  const publisherAuthRate = createRateLimit(rateLimits.basicAuth);
+  if (deployments) {
+    app.use('/api/v1/*', async (c, next) => {
+      const credentials = basicCredentials(c.req.header('authorization'));
+      if (!credentials || !await verifyPublisher(credentials.name, credentials.password, () => publisherAuthRate(c.get('rateClient')))) {
+        return c.json({ error: 'Publisher authentication required.' }, 401);
+      }
+      c.set('publisher', credentials.name);
+      await next();
+    });
+    app.get('/api/v1/publisher', c => c.json({ name: c.get('publisher') }));
+    app.get('/api/v1/sites', c => c.json({ sites: storage.list()
+      .filter(site => deployments.allowed(storage.find(site.id), c.get('publisher')))
+      .map(({ id, expiresAt }) => ({ id, expiresAt })) }));
+    const destination = (id: string, publisher: string) => {
+      const site = storage.find(id);
+      if (!site || !deployments.allowed(site, publisher)) throw new PublishError('Publishing access denied.', 403);
+      return site;
+    };
+    app.post('/api/v1/sites/:site/deployments', limitUploads, formLimit, async c => {
+      const publisher = c.get('publisher');
+      const site = destination(c.req.param('site'), publisher);
+      const form = await c.req.raw.formData().catch(() => { throw new PublishError('Expected a multipart archive.'); });
+      const archive = form.get('archive');
+      if (!(archive instanceof File) || [...form.keys()].length !== 1 || !/\.zip$/i.test(archive.name)) {
+        throw new PublishError('Provide one archive ZIP.');
+      }
+      return c.json(await deployments.accept(site, publisher, archive), 202);
+    });
+    app.get('/api/v1/sites/:site/deployments/:id', c => {
+      const publisher = c.get('publisher');
+      const site = destination(c.req.param('site'), publisher);
+      return c.json(deployments.status(site, c.req.param('id'), publisher, config.siteOrigin.origin));
+    });
+    app.all('/api/v1/*', c => c.notFound());
+  }
+
   app.use('/api/*', async (c, next) => {
     const admin = sessions.name(getCookie(c, cookie));
     if (!admin) return c.json({ error: 'Sign in to manage sites.' }, 401);
@@ -222,8 +274,9 @@ export function createApp(config: Config, auth: AuthConfig, storage: Storage) {
     return c.json({ ok: true });
   });
   app.get('/api/dashboard', c => c.json({
-    admin: c.get('admin'), siteOrigin: config.siteOrigin.origin, mcpEnabled: config.mcpEnabled, viewers: Object.keys(auth.viewers),
-    defaultViewers: auth.defaultViewers, publishers: Object.keys(auth.publishers), sites: storage.list(),
+    admin: c.get('admin'), siteOrigin: config.siteOrigin.origin, mcpEnabled: config.mcpEnabled, publishingEnabled: config.publishingEnabled,
+    viewers: Object.keys(auth.viewers),
+    defaultViewers: auth.defaultViewers, publishers: config.mcpEnabled || deployments ? Object.keys(auth.publishers) : [], sites: storage.list(),
   }));
   app.post('/api/sites', limitUploads, formLimit, async c => {
     const { form, uploads } = await uploadForm(c);
@@ -271,8 +324,6 @@ export function createApp(config: Config, auth: AuthConfig, storage: Storage) {
   });
 
   if (config.mcpEnabled) {
-    const verifyPublisher = createAuthenticator(auth.publishers);
-    const publisherAuthRate = createRateLimit(rateLimits.basicAuth);
     app.use('/mcp', async (c, next) => {
       if (c.req.header('origin') && c.req.header('origin') !== config.adminOrigin.origin) return c.text('Origin rejected.', 403);
       const credentials = basicCredentials(c.req.header('authorization'));

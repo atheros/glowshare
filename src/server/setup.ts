@@ -4,10 +4,10 @@ import { createAuthFile, type AuthConfig } from './auth.ts';
 import { readConfig } from './config.ts';
 
 const password = () => randomBytes(24).toString('base64url');
-const { authFile, mcpEnabled } = readConfig();
+const { authFile, mcpEnabled, publishingEnabled } = readConfig();
 const admin = password();
 const viewer = password();
-const publisher = mcpEnabled ? password() : undefined;
+const publisher = mcpEnabled || publishingEnabled ? password() : undefined;
 
 try {
   const config: AuthConfig = {

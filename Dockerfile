@@ -1,11 +1,12 @@
 FROM node:24-trixie-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci
+COPY cli/package.json ./cli/
+RUN npm ci --workspaces=false
 COPY vite.config.ts tsconfig.json ./
 COPY src ./src
-RUN npm run build
-RUN npm ci --omit=dev && mkdir -p /data/sites && chown -R node:node /data
+RUN npx --no-install vite build
+RUN npm ci --omit=dev --workspaces=false && mkdir -p /data/sites && chown -R node:node /data
 
 FROM gcr.io/distroless/nodejs24-debian13:nonroot
 WORKDIR /app

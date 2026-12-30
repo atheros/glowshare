@@ -13,6 +13,9 @@ const storedSiteSchema = z.object({
   ...siteSettingsSchema.shape,
   viewerHashes: accounts.default({}),
   id: siteSlugSchema,
+  instance: z.uuid().optional(),
+  manualRevision: z.uuid().optional(),
+  deploymentId: z.string().optional(),
   revision: z.uuid(),
   entry: siteFileSchema.shape.path,
   files: z.array(siteFileSchema),
@@ -90,7 +93,10 @@ export class Storage {
     return site && isLive(site) ? site : undefined;
   }
 
-  publish(options: { id?: string; settings?: SiteSettings & { security: SiteSecurity }; mode: UpdateMode; uploads: Upload[]; publisher?: string }) {
+  publish(options: {
+    id?: string; settings?: SiteSettings & { security: SiteSecurity }; mode: UpdateMode; uploads: Upload[]; publisher?: string;
+    deployment?: { id: string; authorize: (site: StoredSite) => void };
+  }) {
     return this.run(async () => {
       const { settings, mode, uploads, publisher } = options;
       let id = options.id;
@@ -103,6 +109,7 @@ export class Storage {
       }
       if (publisher && !old?.publishers.includes(publisher)) throw new PublishError('You cannot publish to this site.', 403);
 
+      if (old) options.deployment?.authorize(old);
       return withFiles(uploads, mode, async incoming => {
         const keep = old && mode !== 'replace' ? old : undefined;
         const { files, bytes } = inventory(keep?.files ?? [], incoming, mode);
@@ -113,6 +120,9 @@ export class Storage {
         const revision = randomUUID();
         const destination = join(this.revisions, revision);
         const site: StoredSite = { ...(settings ?? old!), viewerHashes: old?.viewerHashes ?? {},
+          instance: old?.instance ?? old?.revision ?? revision,
+          manualRevision: options.deployment ? old?.manualRevision ?? old?.revision : revision,
+          deploymentId: options.deployment?.id,
           id: id!, revision, entry, files, bytes, updatedAt: new Date().toISOString() };
         const previousRevision = this.sites.get(site.id)?.revision;
         try {
@@ -128,13 +138,14 @@ export class Storage {
             });
           }
           if (!isLive(site)) throw new PublishError('The expiry time has already passed. Choose a future time.');
+          if (old) options.deployment?.authorize(old);
           await this.commit(new Map(this.sites).set(site.id, site));
         } catch (error) {
           await this.reclaim(revision);
           throw error;
         }
         if (previousRevision) await this.reclaim(previousRevision);
-        return this.describe(site);
+        return { ...this.describe(site), revision };
       });
     });
   }

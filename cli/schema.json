@@ -1,0 +1,30 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["targets"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "defaultTarget": { "$ref": "#/definitions/name" },
+    "source": { "$ref": "#/definitions/source" },
+    "targets": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "$ref": "#/definitions/name" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["host", "site"],
+        "properties": {
+          "host": { "type": "string", "pattern": "^https?://[^@/\\\\?#\\s]+/?$" },
+          "site": { "type": "string", "maxLength": 60, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+          "source": { "$ref": "#/definitions/source" }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "name": { "type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$" },
+    "source": { "type": "string", "pattern": "\\S" }
+  }
+}

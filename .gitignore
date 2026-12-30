@@ -1,6 +1,7 @@
 /.local/
 /.npm-cache/
 /dist/
+/cli/dist/
 
 # Dependencies and TypeScript build cache
 node_modules/

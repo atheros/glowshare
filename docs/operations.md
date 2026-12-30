@@ -53,3 +53,16 @@ Use **Allow JavaScript evaluation** for builds that require it. This also enable
 MCP is enabled by default. Set `GS_MCP_DISABLED=true` and restart GlowShare to disable the endpoint and hide publisher controls. Existing accounts and site grants are retained.
 
 Connect with Streamable HTTP at `/mcp` on the admin origin. Send the publisher account's HTTP Basic `Authorization` header using the client's secret configuration. Call `list_sites` to discover grants and `publish_files` to update one of those sites with named Base64 files. The tool accepts the same three update operations as the dashboard. [Tool schemas](../src/server/mcp.ts) · [MCP upload limit](../src/shared/contracts.ts)
+
+## Publishing API
+
+Set `GS_PUBLISHING_API=true` to enable the CLI on the admin origin. It defaults to off.
+Create a site, then grant a configured publisher access in **Manage → Settings**.
+MCP and the API share site grants. Either can run independently.
+
+One worker processes accepted ZIPs in order. The queue holds at most 16 jobs and
+512 MiB of uploads under `GS_DATA_DIR/deployments`. Each upload is limited to 128 MiB.
+Keep that directory with the site index across restarts. Completed archives are removed
+and status records are retained for seven days. Forward HEAD requests and the
+`X-GlowShare-Proof` and `X-GlowShare-Revision` headers unchanged. Exclude credentials
+and readiness proofs from proxy logs.

@@ -3,6 +3,7 @@ import { serve } from '@hono/node-server';
 import { createApp } from './app.ts';
 import { loadAuth } from './auth.ts';
 import { readConfig } from './config.ts';
+import { Deployments } from './deployments.ts';
 import { Storage } from './storage.ts';
 
 const config = readConfig();
@@ -10,7 +11,9 @@ await access('dist/index.html').catch(() => { throw new Error('Admin build missi
 const auth = await loadAuth(config.authFile, config.bootstrapAdmin);
 const storage = new Storage(config.dataDir, config.siteOrigin.origin);
 await storage.initialize();
-const app = createApp(config, auth, storage);
+const deployments = config.publishingEnabled ? new Deployments(config.dataDir, storage, auth.publishers) : undefined;
+await deployments?.initialize();
+const app = createApp(config, auth, storage, deployments);
 
 serve({
   fetch: (request, { incoming }) => app.fetch(request, { remoteAddress: incoming.socket.remoteAddress }),
@@ -29,7 +32,7 @@ let cleaning = false;
 async function cleanExpired() {
   if (cleaning) return;
   cleaning = true;
-  try { await storage.cleanExpired(); }
+  try { await storage.cleanExpired(); await deployments?.cleanup(); }
   catch (error) { console.error('Site cleanup failed.', error); }
   finally { cleaning = false; }
 }
