@@ -25,12 +25,12 @@ const siteRow = (page: Page, id: string) => page.getByRole('listitem').filter({ 
 const viewerHeaders = ({ header }: { header: string }) => ({ Authorization: header });
 const separateSiteOrigin = `http://127.0.0.1:${new URL(adminUrl).port}`;
 
-async function signIn(page: Page, account: { username: string; password: string }) {
-  await page.goto(adminUrl);
+async function signIn(page: Page, account: { username: string; password: string }, path = '/dashboard/publish') {
+  await page.goto(adminUrl + path);
   await page.getByLabel('Username').fill(account.username);
   await page.getByLabel('Password').fill(account.password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(dashboard(page)).toBeVisible();
+  await expect(path === '/' ? page.getByRole('heading', { name: 'Dashboard' }) : dashboard(page)).toBeVisible();
 }
 
 async function publish(page: Page, slug: string, payload = file('index.html', html(slug))) {
@@ -136,10 +136,10 @@ test('exposes named dashboard controls and their actions to the ui-sdk agent bri
   const assets = new Map(builds.flatMap(result => 'output' in result ? result.output : []).map(asset => [asset.fileName, asset]));
   await page.route(`${adminUrl}/**`, async route => {
     const { pathname } = new URL(route.request().url());
-    const asset = assets.get(pathname === '/' ? 'index.html' : pathname.slice(1));
+    const asset = assets.get(pathname.startsWith('/dashboard') ? 'index.html' : pathname.slice(1));
     if (!asset) return route.fallback();
     const content = asset.type === 'chunk' ? asset.code : asset.source;
-    const response = pathname === '/' ? await route.fetch() : undefined;
+    const response = asset.fileName === 'index.html' ? await route.fetch() : undefined;
     await route.fulfill({ response, contentType: lookup(asset.fileName) || 'application/octet-stream',
       body: typeof content === 'string' ? content : Buffer.from(content) });
   });
@@ -294,6 +294,25 @@ test('blocks service worker installation and allows dedicated workers', async ({
     });
     expect(result).toEqual({ serviceWorkerInstalled: false, dedicatedWorker: 'ready' });
   } finally { await viewer.close(); }
+});
+
+test('opens the publisher from the dashboard and carries dropped files into a draft', async ({ page, request, server }) => {
+  const redirect = await request.get(adminUrl, { maxRedirects: 0 });
+  expect(redirect.status()).toBe(302);
+  expect(redirect.headers().location).toBe('/dashboard');
+  await signIn(page, server.admin, '/');
+  await expect(page).toHaveURL(adminUrl + '/dashboard');
+  await page.getByRole('button', { name: 'Publish site' }).press('Enter');
+  await expect(page).toHaveURL(adminUrl + '/dashboard/publish');
+  await expect(publishPanel(page)).toBeVisible();
+  await page.goBack();
+  await page.locator('.dropzone').drop({ files: file('draft.txt', 'draft') });
+  await expect(page).toHaveURL(adminUrl + '/dashboard/publish');
+  await expect(publishPanel(page).getByRole('list', { name: 'Selected files' })).toContainText('draft.txt');
+  await page.getByLabel('Link slug').fill('dropped-draft');
+  await page.getByRole('button', { name: 'Publish site' }).click();
+  await expect(siteRow(page, 'dropped-draft')).toBeVisible();
+  expect(await (await request.get(`${siteUrl}/s/dropped-draft/`, { headers: viewerHeaders(server.defaultViewer) })).text()).toBe('draft');
 });
 
 test('publishes a dropped ZIP, resolves relative assets, and reports slug and archive problems', async ({ page, request, server }) => {

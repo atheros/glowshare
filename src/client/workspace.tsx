@@ -12,12 +12,12 @@ import { AccessFields, FilePicker, formatBytes, settingsFromForm, uploadError, U
 import { ManageSite } from './manage.tsx';
 import { SecurityFields, securityFromForm } from './security.tsx';
 
-function PublishForm({ dashboard, published, signedOut }: {
+function PublishForm({ dashboard, published, signedOut, files, setFiles }: {
   dashboard: Dashboard; published: (site: Site) => void; signedOut: () => void;
+  files: File[]; setFiles: (files: File[]) => void;
 }) {
   const [settings, setSettings] = useState<SiteSettings>({ viewers: null, publishers: [], expiresAt: null });
   const [slug, setSlug] = useState('');
-  const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState('');
   const [progress, setProgress] = useState<number | null>(null);
   const busy = progress !== null;
@@ -115,6 +115,22 @@ function SiteRow({ site, dashboard, now, saved, deleted, signedOut, copied, copy
 }
 
 export default function Workspace({ initial, signedOut }: { initial: Dashboard; signedOut: () => void }) {
+  const [path, setPath] = useState(location.pathname);
+  const [files, setFiles] = useState<File[]>([]);
+  const publishing = path === '/dashboard/publish';
+  useEffect(() => {
+    function syncPath() { setPath(location.pathname); }
+    window.addEventListener('popstate', syncPath);
+    return () => window.removeEventListener('popstate', syncPath);
+  }, []);
+
+  function startPublication(selection: File[]) {
+    setFiles(selection);
+    history.pushState(null, '', '/dashboard/publish');
+    setPath(location.pathname);
+    requestAnimationFrame(() => document.querySelector('h1')?.focus());
+  }
+
   const [dashboard, setDashboard] = useState(initial);
   const [now, setNow] = useState(Date.now);
   const [lastPublication, setLastPublication] = useState<{ key: number; siteId: string | null }>({ key: 0, siteId: null });
@@ -188,14 +204,28 @@ export default function Workspace({ initial, signedOut }: { initial: Dashboard; 
   }
 
   return <>
-    <header className="topbar"><div className="topbar-inner"><Brand /><div className="account"><span className="avatar" aria-hidden="true">{dashboard.admin[0].toUpperCase()}</span><span className="account-name">{dashboard.admin}</span>
+    <header className="topbar"><div className="topbar-inner"><Brand />
+      <nav aria-label="Workspace">
+        <a href="/dashboard" aria-current={path === '/dashboard' ? 'page' : undefined}>Dashboard</a>
+        <a href="/dashboard/publish" aria-current={publishing ? 'page' : undefined}>Publish</a>
+      </nav>
+      <div className="account"><span className="avatar" aria-hidden="true">{dashboard.admin[0].toUpperCase()}</span><span className="account-name">{dashboard.admin}</span>
       <Button className="button quiet" onClick={signOut} disabled={signingOut}><LogOut size={16} />Sign out</Button></div></div></header>
     <main className="workspace">
-      <div className="workspace-heading"><h1>Publish &amp; share.</h1><p className="lead">Share static builds with the people you choose.</p></div>
-      <PublishForm key={lastPublication.key} dashboard={dashboard} signedOut={signedOut} published={site => {
-        save(site, `Published ${site.id}.`);
-        setLastPublication(previous => ({ key: previous.key + 1, siteId: site.id }));
-      }} />
+      {publishing ? <>
+        <div className="workspace-heading"><h1 tabIndex={-1}>Publish &amp; share.</h1><p className="lead">Share static builds with the people you choose.</p></div>
+        <PublishForm key={lastPublication.key} dashboard={dashboard} files={files} setFiles={setFiles} signedOut={signedOut} published={site => {
+          save(site, `Published ${site.id}.`);
+          setFiles([]);
+          setLastPublication(previous => ({ key: previous.key + 1, siteId: site.id }));
+        }} />
+      </> : <>
+        <div className="workspace-heading overview-heading">
+          <h1>Dashboard</h1>
+          <Button className="button primary" onClick={() => startPublication([])}><Upload size={17} />Publish site</Button>
+        </div>
+        <FilePicker compact files={[]} onChange={startPublication} />
+      </>}
       <section className="sites" aria-labelledby="sites-heading">
         <div className="sites-heading"><h2 id="sites-heading" ref={sitesHeading} tabIndex={-1}>Published sites</h2><span className="site-count" aria-label={`${dashboard.sites.length} sites`}>{dashboard.sites.length}</span></div>
         {dashboard.sites.length ? <ul className="site-list">{dashboard.sites.map(site => <SiteRow key={site.id} site={site} dashboard={dashboard} now={now} saved={save} deleted={deleteSite} signedOut={signedOut}

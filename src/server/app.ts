@@ -371,7 +371,8 @@ export function createApp(config: Config, auth: AuthConfig, storage: Storage, de
     app.all('/mcp', c => handleMcp(c.req.raw, c.get('publisher'), storage));
   }
 
-  app.get('/', async c => {
+  app.get('/', c => c.redirect('/dashboard', 302));
+  app.on('GET', ['/dashboard', '/dashboard/publish'], async c => {
     const page = await readFile(dashboardPath);
     return fileResponse(c, 'index.html', page.length, page);
   });
