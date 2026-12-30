@@ -66,10 +66,20 @@ function PublishForm({ dashboard, published, signedOut }: {
         <div className="publish-feedback">
           {error ? <p className="error" role="alert"><CircleAlert size={17} />{error}</p> : <UploadProgress value={progress} applying="Publishing site…" />}
         </div>
-        <Button type="submit" className="button primary" disabled={busy}><Zap size={17} fill="currentColor" />{busy ? 'Publishing…' : 'Publish site'}</Button>
+        <Button type="submit" className="button primary" disabled={busy} data-agent-confirm={settings.viewers === 'public' ? 'Publish all uploaded files publicly.' : undefined}>
+          <Zap size={17} fill="currentColor" />{busy ? 'Publishing…' : 'Publish site'}
+        </Button>
       </div>
     </form>
   </section>;
+}
+
+function accessLabel(site: Site, dashboard: Dashboard) {
+  if (site.viewers === 'public') return 'Public';
+  if (site.viewers === null && !site.siteAccounts.length) return 'Default access';
+  const workspaceViewers = (site.viewers ?? dashboard.defaultViewers).filter(name => dashboard.viewers.includes(name));
+  const count = new Set([...site.siteAccounts, ...workspaceViewers]).size;
+  return count ? `${count} ${count === 1 ? 'viewer' : 'viewers'}` : 'No viewers';
 }
 
 function SiteRow({ site, dashboard, now, saved, deleted, signedOut, copied, copyLink }: {
@@ -79,14 +89,14 @@ function SiteRow({ site, dashboard, now, saved, deleted, signedOut, copied, copy
   const expires = site.expiresAt ? new Date(site.expiresAt) : null;
   const soon = expires && expires.getTime() - now <= expiryWarningMs;
   const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-  const access = site.viewers === null ? 'Default access' : site.viewers.length ? `${site.viewers.length} ${site.viewers.length === 1 ? 'viewer' : 'viewers'}` : 'No viewers';
+  const AccessIcon = site.viewers === 'public' ? Globe2 : LockKeyhole;
   return <li id={`site-${site.id}`} className="site-row">
     <div className="site-identity">
       <div className="site-icon"><Globe2 size={21} strokeWidth={1.6} /></div>
       <div className="site-details"><h3>{site.id}</h3><p title={site.url}>{site.url}</p></div>
     </div>
     <div className="site-meta">
-      <span className="site-tag"><LockKeyhole size={13} />{access}</span>
+      <span className="site-tag"><AccessIcon size={13} />{accessLabel(site, dashboard)}</span>
       {expires && <span className={`site-tag${soon ? ' expiring' : ''}`}><Clock3 size={13} /><time dateTime={site.expiresAt!}>Expires {dateTime.format(expires)}</time></span>}
       <span className="file-meta">{site.files} {site.files === 1 ? 'file' : 'files'} · {formatBytes(site.bytes)}</span>
     </div>

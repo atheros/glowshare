@@ -16,9 +16,15 @@ To deploy, use the release's deployment reference in a Coolify **Docker Image** 
 
 `npm run setup` creates an auth file and prints generated passwords once when run locally. In the production image, run `node --env-file-if-exists=.env src/server/setup.ts` directly as shown in the [Docker setup guide](../README.md#2-generate-accounts). The production image uses the distroless Node.js runtime, which has no shell or package manager. Setup refuses to overwrite an existing auth file and generates a publisher account when MCP is enabled. Use separate accounts with strong, generated passwords for each recipient and publisher. Use explicit viewer grants for sites that need a smaller audience than `defaultViewers`. Account maps contain bcrypt password hashes. Restart GlowShare after changing the file. Admin sessions end on restart. [Auth schema](../src/server/auth.ts) · [Setup command](../src/server/setup.ts)
 
+### Site viewer accounts
+
+Admins can create and revoke viewers under **Manage → Accounts** without editing the workspace auth file or restarting the server. Use a unique password for each account. Usernames can repeat across sites. Choose a name that is not already a workspace viewer. If a workspace viewer with that name is added later, the site account takes precedence on that site.
+
+GlowShare stores usernames and bcrypt hashes (cost 12) in `GS_DATA_DIR/sites.json`, outside the published files. Protect this volume and its backups. Updating site files preserves the accounts. Deleting the site or letting it expire removes its accounts. **Anyone with the link** allows anonymous reads of all site files. Switching back to a restricted mode reactivates the site's existing accounts.
+
 ### Bootstrap an admin on first start
 
-Set `GS_BOOTSTRAP_ADMIN_USERNAME` to the login name and `GS_BOOTSTRAP_ADMIN_PASSWORD_HASH` to the full bcrypt hash of the password. A cost of 12 matches `npm run setup`. When the file at `GS_AUTH_FILE` is missing, GlowShare creates it with that admin and empty viewer and publisher lists. Once the file exists, GlowShare loads accounts exclusively from it. Sign in with the password you hashed. To give viewers access or configure MCP publishers, add their bcrypt hashes to the auth file and restart GlowShare.
+Set `GS_BOOTSTRAP_ADMIN_USERNAME` to the login name and `GS_BOOTSTRAP_ADMIN_PASSWORD_HASH` to the full bcrypt hash of the password. A cost of 12 matches `npm run setup`. When the file at `GS_AUTH_FILE` is missing, GlowShare creates it with that admin and empty viewer and publisher lists. Once the file exists, GlowShare loads workspace accounts exclusively from it. Sign in with the password you hashed. To add workspace viewers or configure MCP publishers, add their bcrypt hashes to the auth file and restart GlowShare.
 
 In Coolify, set both bootstrap variables at runtime and set the hash's interpolation to **Literal** to preserve its `$` characters. With a writable persistent volume mounted at `/data`, set `GS_AUTH_FILE=/data/auth.json`. After a successful first start, you can remove both bootstrap variables. [Coolify environment variables](https://coolify.io/docs/applications/configuration/environment-variables#multiline-and-literal-values)
 

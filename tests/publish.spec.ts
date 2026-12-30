@@ -5,7 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { strToU8, zipSync } from 'fflate';
 import { createAuthenticator, AuthenticationBusyError } from '../src/server/auth.ts';
-import { hash } from 'bcryptjs';
+import { compare, hash } from 'bcryptjs';
 import { lookup } from 'mime-types';
 import { build } from 'vite';
 import packageJson from '../package.json' with { type: 'json' };
@@ -79,6 +79,11 @@ test('uses square pink controls and supports keyboard navigation through site ma
   await expect(page.getByRole('listbox')).toBeVisible();
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
+  await expect(viewerAccess).toHaveText('Anyone with the link');
+  await expect(viewerAccess).toBeFocused();
+  await viewerAccess.press('Enter');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
   await expect(viewerAccess).toHaveText('Choose viewers');
   await expect(viewerAccess).toBeFocused();
   const viewer = publication.getByRole('checkbox', { name: server.defaultViewer.username });
@@ -140,7 +145,7 @@ test('exposes named dashboard controls and their actions to the ui-sdk agent bri
   });
   await signIn(page, server.admin);
 
-  const { labels, unnamed, result } = await page.evaluate(async () => {
+  const { labels, unnamed, accessOptions, result } = await page.evaluate(async () => {
     const { glowShareTestAgent: agent } = globalThis as typeof globalThis & {
       glowShareTestAgent: ReturnType<typeof import('@ui-sdk/react/agent').createAgent>;
     };
@@ -154,15 +159,31 @@ test('exposes named dashboard controls and their actions to the ui-sdk agent bri
     ] }) : null;
     return {
       labels: controls.map(entry => entry.label),
+      accessOptions: access?.items?.map(item => item.label),
       unnamed: controls.filter(entry => !entry.label).map(entry => entry.component),
       result,
     };
   });
   expect(unnamed).toEqual([]);
+  expect(accessOptions).toContain('Anyone with the link');
   expect(labels).toEqual(expect.arrayContaining(['Viewer access', 'Set expiry', 'Site security', 'MCP publisher access', 'Publish site']));
   expect(result?.ok, result?.error?.message).toBe(true);
   await expect(page.getByLabel('Link slug')).toHaveValue('agent-preview');
   await expect(page.getByRole('combobox', { name: 'Viewer access' })).toHaveText('Choose viewers');
+  await publish(page, 'agent-preview');
+  const dialog = await manage(page, 'agent-preview');
+  await dialog.getByRole('tab', { name: 'Accounts' }).click();
+  await dialog.getByLabel('Viewer password').fill('secret-test-value');
+  const accountControls = await page.evaluate(() => {
+    const { glowShareTestAgent } = globalThis as typeof globalThis & {
+      glowShareTestAgent: ReturnType<typeof import('@ui-sdk/react/agent').createAgent>;
+    };
+    return glowShareTestAgent.snapshot();
+  });
+  expect(accountControls.map(control => control.label)).toEqual(expect.arrayContaining(['Viewer username', 'Viewer password', 'Create account']));
+  expect(JSON.stringify(accountControls)).not.toContain('secret-test-value');
+  const cleanup = await page.request.delete(`${adminUrl}/api/sites/agent-preview`, { headers: { Origin: adminUrl } });
+  expect(cleanup.ok()).toBe(true);
 });
 
 test('protects the admin, recovers from a connection error, and signs in and out', async ({ page, request, server }) => {
@@ -370,6 +391,139 @@ test('adds, merges, and replaces files while keeping the share URL', async ({ pa
   await expect(siteRow(page, 'revisions').getByRole('link', { name: 'Open' })).toHaveAttribute('href', url);
   expect((await request.get(`${url}notes.txt`, { headers })).status()).toBe(404);
   expect(await (await request.get(url, { headers })).text()).toContain('Version three');
+});
+
+test('makes an existing site public at the same URL and restores viewer checks', async ({ page, request, server }) => {
+  await signIn(page, server.admin);
+  await publish(page, 'release', zip('release.zip', { 'index.html': html('Release'), 'assets/info.txt': 'Details' }));
+  const row = siteRow(page, 'release');
+  const url = `${siteUrl}/s/release/`;
+  const asset = `${url}assets/info.txt`;
+  expect((await request.get(url)).status()).toBe(401);
+  let dialog = await manage(page, 'release');
+  await dialog.getByRole('combobox', { name: 'Viewer access' }).click();
+  await page.getByRole('option', { name: 'Anyone with the link' }).click();
+  await expect(dialog.getByText(/without signing in/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Save settings' }).click();
+  await expect(row).toContainText('Public');
+
+  const response = await request.get(url);
+  expect(response.status()).toBe(200);
+  expect(response.headers()['www-authenticate']).toBeUndefined();
+  expect(response.headers()['content-security-policy']).toBeTruthy();
+  expect(await response.text()).toContain('Release');
+  expect((await request.head(asset)).status()).toBe(200);
+  expect(await (await request.get(asset)).text()).toBe('Details');
+  expect((await request.get(`${adminUrl}/api/dashboard`)).status()).toBe(401);
+  expect((await request.post(`${adminUrl}/mcp`, { data: {} })).status()).toBe(401);
+
+  await server.restart();
+  expect((await request.get(url)).status()).toBe(200);
+  await signIn(page, server.admin);
+  dialog = await manage(page, 'release');
+  const access = dialog.getByRole('combobox', { name: 'Viewer access' });
+  await expect(access).toHaveText('Anyone with the link');
+  await access.click();
+  await page.getByRole('option', { name: 'Use workspace defaults' }).click();
+  await dialog.getByRole('button', { name: 'Save settings' }).click();
+  await expect(row).toContainText('Default access');
+  expect((await request.get(url)).status()).toBe(401);
+  expect((await request.head(asset)).status()).toBe(401);
+  expect((await request.get(url, { headers: viewerHeaders(server.defaultViewer) })).status()).toBe(200);
+});
+
+test('publishing a public site keeps the next site private by default', async ({ page, request, server }) => {
+  await signIn(page, server.admin);
+  await publishPanel(page).getByRole('combobox', { name: 'Viewer access' }).click();
+  await page.getByRole('option', { name: 'Anyone with the link' }).click();
+  await publish(page, 'open-demo');
+  await publish(page, 'closed-demo');
+  expect((await request.get(`${siteUrl}/s/open-demo/`)).status()).toBe(200);
+  expect((await request.get(`${siteUrl}/s/closed-demo/`)).status()).toBe(401);
+});
+
+test('stores only hashes, isolates site viewers and revokes cached access on removal', async ({ page, request, server }) => {
+  await signIn(page, server.admin);
+  const account = 'client';
+  const first = 'test-first-password';
+  const second = 'test-second-password';
+  const headers = (password: string) => ({ Authorization: `Basic ${Buffer.from(`${account}:${password}`).toString('base64')}` });
+  const get = async (slug: string, password: string) => (await request.get(`${siteUrl}/s/${slug}/`, { headers: headers(password) })).status();
+  await publish(page, 'client-one');
+  await publish(page, 'client-two');
+  await page.setViewportSize({ width: 390, height: 844 });
+  let dialog = await manage(page, 'client-one');
+  await dialog.getByRole('tab', { name: 'Accounts' }).click();
+  await dialog.getByLabel('Viewer username').fill(account);
+  await dialog.getByLabel('Viewer password').fill(first);
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const created = page.waitForResponse(`${adminUrl}/api/sites/client-one/accounts`);
+  await dialog.getByRole('button', { name: 'Create account' }).click();
+  const response = await created;
+  expect(response.status()).toBe(201);
+  await expect(dialog).toBeHidden();
+  const index = await readFile(join(server.dataDir, 'sites.json'), 'utf8');
+  expect(index).not.toContain(first);
+  const sites: { id: string; viewerHashes: Record<string, string> }[] = JSON.parse(index);
+  const stored = sites.find(site => site.id === 'client-one')!.viewerHashes[account];
+  expect(await compare(first, stored)).toBe(true);
+  for (const result of [response, await page.request.get(`${adminUrl}/api/dashboard`)]) {
+    const body = await result.text();
+    expect(body).not.toContain(first);
+    expect(body).not.toContain(stored);
+    expect(body).not.toContain('viewerHashes');
+  }
+  expect(await get('client-one', first)).toBe(200);
+  expect(await get('client-two', first)).toBe(401);
+  const other = await page.request.post(`${adminUrl}/api/sites/client-two/accounts`, {
+    headers: { Origin: adminUrl }, data: { username: account, password: second },
+  });
+  expect(other.status()).toBe(201);
+  await server.restart();
+  await signIn(page, server.admin);
+  expect(await get('client-two', first)).toBe(401);
+  expect(await get('client-two', second)).toBe(200);
+  expect(await get('client-one', second)).toBe(401);
+  dialog = await manage(page, 'client-one');
+  await dialog.getByRole('combobox', { name: 'Viewer access' }).click();
+  await page.getByRole('option', { name: 'Choose viewers' }).click();
+  await dialog.getByRole('checkbox', { name: server.defaultViewer.username }).uncheck();
+  await expect(dialog.getByText(/Nobody can open/)).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Save settings' }).click();
+  await expect(siteRow(page, 'client-one')).toContainText('1 viewer');
+  expect((await request.get(`${siteUrl}/s/client-one/`, { headers: viewerHeaders(server.defaultViewer) })).status()).toBe(401);
+  expect(await get('client-one', first)).toBe(200);
+
+  dialog = await manage(page, 'client-one');
+  await dialog.getByRole('tab', { name: 'Accounts' }).click();
+  await dialog.getByRole('button', { name: 'Remove client' }).click();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await dialog.getByRole('button', { name: 'Remove client' }).click();
+  await dialog.getByRole('button', { name: 'Confirm removal' }).click();
+  await expect(siteRow(page, 'client-one')).toContainText('No viewers');
+  expect(await get('client-one', first)).toBe(401);
+  expect(await get('client-two', second)).toBe(200);
+  expect(await readFile(join(server.dataDir, 'sites.json'), 'utf8')).not.toContain(stored);
+});
+
+test('requires admin access and validates new site accounts without exposing passwords', async ({ page, request, server }) => {
+  await signIn(page, server.admin);
+  await publish(page, 'account-checks');
+  const url = `${adminUrl}/api/sites/account-checks/accounts`;
+  const headers = { Origin: adminUrl };
+  const data = { username: 'new-viewer', password: 'a-test-password' };
+  expect((await request.post(url, { headers, data })).status()).toBe(401);
+  expect((await request.delete(`${url}/new-viewer`, { headers })).status()).toBe(401);
+  expect((await page.request.post(url, { headers: { Origin: 'https://other.example' }, data })).status()).toBe(403);
+  for (const invalid of [{ username: 'bad:name' }, { password: 'short' }, { password: 'ą'.repeat(37) }]) {
+    const input = { ...data, ...invalid };
+    const response = await page.request.post(url, { headers, data: input });
+    expect(response.status()).toBe(400);
+    expect(await response.text()).not.toContain(input.password);
+  }
+  expect((await page.request.post(url, { headers, data: { ...data, username: server.defaultViewer.username } })).status()).toBe(409);
+  expect((await page.request.post(url, { headers, data })).status()).toBe(201);
+  expect((await page.request.post(url, { headers, data })).status()).toBe(409);
 });
 
 test('sets explicit viewers and expiry, persists them on restart, and can restore defaults', async ({ page, request, server }) => {
@@ -634,8 +788,10 @@ test('preserves legacy sites in report-only mode until the admin enables enforce
   await publish(page, 'legacy-build', probe);
   await server.restart(async () => {
     const path = join(server.dataDir, 'sites.json');
-    const records: { id: string; security?: unknown }[] = JSON.parse(await readFile(path, 'utf8'));
-    delete records.find(site => site.id === 'legacy-build')!.security;
+    const records: { id: string; security?: unknown; viewerHashes?: unknown }[] = JSON.parse(await readFile(path, 'utf8'));
+    const legacy = records.find(site => site.id === 'legacy-build')!;
+    delete legacy.security;
+    delete legacy.viewerHashes;
     await writeFile(path, JSON.stringify(records));
   });
   await signIn(page, server.admin);

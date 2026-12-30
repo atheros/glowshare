@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Readable } from 'node:stream';
+import { hash } from 'bcryptjs';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { getCookie, setCookie } from 'hono/cookie';
@@ -8,13 +9,13 @@ import { createMiddleware } from 'hono/factory';
 import { contentType, lookup } from 'mime-types';
 import { z } from 'zod';
 import { defaultSiteSecurity, publishSlugSchema, siteSettingsSchema, siteSlugSchema, updateModeSchema, uploadLimit } from '../shared/contracts.ts';
-import { AuthenticationBusyError, basicCredentials, createAuthenticator, Sessions, type AuthConfig } from './auth.ts';
+import { accountName, AuthenticationBusyError, basicCredentials, createAuthenticator, createPasswordVerifier, Sessions, type AuthConfig } from './auth.ts';
 import type { readConfig } from './config.ts';
 import { PublishError, safePath } from './files.ts';
 import { handleMcp } from './mcp.ts';
 import { createRateLimit, rateLimitClient, RateLimited, rateLimits } from './rate-limit.ts';
 import { contentPolicy, maxHashedHtmlBytes, parseSiteSecurity } from './security.ts';
-import type { Storage } from './storage.ts';
+import type { Storage, StoredSite } from './storage.ts';
 
 type Config = ReturnType<typeof readConfig>;
 type AppEnv = {
@@ -23,6 +24,10 @@ type AppEnv = {
 };
 
 const loginSchema = z.strictObject({ username: z.string().min(1).max(64), password: z.string().min(1).max(72) });
+const siteAccountSchema = z.strictObject({
+  username: accountName,
+  password: z.string().min(12).refine(password => Buffer.byteLength(password) <= 72 && !!password.trim()),
+});
 const assetNameSchema = z.string().regex(/^[\w.-]+\.(?:css|js|woff2?)$/);
 const formLimit = bodyLimit({ maxSize: uploadLimit + 1024 ** 2, onError: c => c.json({ error: 'The upload exceeds 128 MiB.' }, 413) });
 const smallBody = bodyLimit({ maxSize: 32_768, onError: c => c.json({ error: 'The request is too large.' }, 413) });
@@ -50,7 +55,7 @@ export function createApp(config: Config, auth: AuthConfig, storage: Storage) {
   const app = new Hono<AppEnv>();
   const sessions = new Sessions();
   const verifyAdmin = createAuthenticator(auth.admins);
-  const verifyViewer = createAuthenticator(auth.viewers);
+  const verifyViewer = createPasswordVerifier();
   const dashboardRate = createRateLimit(rateLimits.dashboard);
   const publishedRate = createRateLimit(rateLimits.published);
   const loginRate = createRateLimit(rateLimits.login);
@@ -68,11 +73,11 @@ export function createApp(config: Config, auth: AuthConfig, storage: Storage) {
   });
 
   const settingsSchema = siteSettingsSchema
-    .refine(({ viewers }) => !viewers?.some(name => !Object.hasOwn(auth.viewers, name)), 'One selected viewer is no longer configured.')
+    .refine(({ viewers }) => !Array.isArray(viewers) || viewers.every(name => Object.hasOwn(auth.viewers, name)), 'One selected viewer is no longer configured.')
     .refine(({ publishers }) => !publishers.some(name => !Object.hasOwn(auth.publishers, name)), 'One selected publisher is no longer configured.')
     .refine(({ expiresAt }) => !expiresAt || Date.parse(expiresAt) > Date.now(), 'Choose an expiry time in the future.')
     .transform(({ viewers, publishers, expiresAt }) => ({
-      viewers: viewers === null ? null : [...new Set(viewers)], publishers: [...new Set(publishers)], expiresAt,
+      viewers: Array.isArray(viewers) ? [...new Set(viewers)] : viewers, publishers: [...new Set(publishers)], expiresAt,
     }));
 
   function settings(input: unknown) {
@@ -127,6 +132,17 @@ export function createApp(config: Config, auth: AuthConfig, storage: Storage) {
     await next();
   });
 
+  function canView(c: Context<AppEnv>, site: StoredSite) {
+    if (site.viewers === 'public') return true;
+    const credentials = basicCredentials(c.req.header('authorization'));
+    if (!credentials) return false;
+    const { name, password } = credentials;
+    const beforeCompare = () => viewerAuthRate(c.get('rateClient'));
+    if (Object.hasOwn(site.viewerHashes, name)) return verifyViewer(site.viewerHashes[name], password, beforeCompare);
+    if (!(site.viewers ?? auth.defaultViewers).includes(name) || !Object.hasOwn(auth.viewers, name)) return false;
+    return verifyViewer(auth.viewers[name], password, beforeCompare);
+  }
+
   async function serveSite(c: Context<AppEnv>, pathname: string) {
     const [, , id, ...segments] = pathname.split('/');
     if (!siteSlugSchema.safeParse(id).success) return c.notFound();
@@ -143,9 +159,7 @@ export function createApp(config: Config, auth: AuthConfig, storage: Storage) {
     for (let attempt = 0; attempt < 3; attempt++) {
       const site = storage.find(id);
       if (!site) return c.notFound();
-      const credentials = basicCredentials(c.req.header('authorization'));
-      if (!credentials || !(site.viewers ?? auth.defaultViewers).includes(credentials.name) ||
-        !await verifyViewer(credentials.name, credentials.password, () => viewerAuthRate(c.get('rateClient')))) {
+      if (!await canView(c, site)) {
         c.header('WWW-Authenticate', `Basic realm="GlowShare: ${id}", charset="UTF-8"`);
         return c.text('Sign in with a viewer account that has access to this site.', 401);
       }
@@ -223,6 +237,24 @@ export function createApp(config: Config, auth: AuthConfig, storage: Storage) {
     return c.json(site, 201);
   });
   app.patch('/api/sites/:id', smallBody, async c => c.json(await storage.changeSettings(c.req.param('id'), settings(parseJson(await c.req.text())))));
+  app.post('/api/sites/:id/accounts', smallBody, async c => {
+    const site = storage.find(c.req.param('id'));
+    if (!site) throw new PublishError('This site is no longer available.', 404);
+    const input = siteAccountSchema.safeParse(parseJson(await c.req.text()));
+    if (!input.success) {
+      throw new PublishError(input.error.issues[0].path[0] === 'username'
+        ? 'Start with a letter or digit. Use up to 64 letters, digits, dots, underscores or hyphens.'
+        : 'Use a nonblank password of at least 12 characters and at most 72 UTF-8 bytes.');
+    }
+    const { username, password } = input.data;
+    if (Object.hasOwn(auth.viewers, username)) throw new PublishError('That username belongs to a workspace viewer.', 409);
+    return c.json(await storage.changeAccount(site, username, await hash(password, 12)), 201);
+  });
+  app.delete('/api/sites/:id/accounts/:username', async c => {
+    const site = storage.find(c.req.param('id'));
+    if (!site) throw new PublishError('This site is no longer available.', 404);
+    return c.json(await storage.changeAccount(site, c.req.param('username'), null));
+  });
   app.patch('/api/sites/:id/security', smallBody, async c => {
     const security = parseSiteSecurity(parseJson(await c.req.text()));
     return c.json(await storage.changeSettings(c.req.param('id'), { security }));
