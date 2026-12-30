@@ -1,5 +1,5 @@
-name: Smoke-test a GlowShare image
-description: Start the supplied image and verify publishing and viewer access
+name: Validate a GlowShare image
+description: Verify publishing, viewer access, and image security
 inputs:
   image:
     description: Local Docker image to test
@@ -18,7 +18,7 @@ runs:
         docker volume create glowshare-ci-data
         volume=type=volume,source=glowshare-ci-data,target=/data
         setup_output=$(docker run --rm --mount "$volume" \
-          --env GS_ADMIN_ORIGIN --env GS_AUTH_FILE "$IMAGE" npm run setup)
+          --env GS_ADMIN_ORIGIN --env GS_AUTH_FILE "$IMAGE" node --env-file-if-exists=.env src/server/setup.ts)
         docker run --detach --name glowshare-ci --mount "$volume" \
           --publish 127.0.0.1:4521:4521 \
           --env GS_ADMIN_ORIGIN --env GS_AUTH_FILE "$IMAGE"
@@ -33,3 +33,11 @@ runs:
       run: |
         docker rm --force glowshare-ci || true
         docker volume rm glowshare-ci-data || true
+    - name: Scan image for fixable high and critical vulnerabilities
+      uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+      with:
+        image: ${{ inputs.image }}
+        only-fixed: true
+        severity-cutoff: high
+        fail-build: true
+        output-format: table

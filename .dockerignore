@@ -1,4 +1,6 @@
 .git
+.claude
+.agents
 node_modules
 dist
 .local

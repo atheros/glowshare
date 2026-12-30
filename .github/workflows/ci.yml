@@ -68,7 +68,7 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Build production image
-        run: docker build --tag glowshare:ci .
+        run: docker build --pull --tag glowshare:ci .
       - uses: ./.github/actions/docker-smoke
         with:
           image: glowshare:ci
