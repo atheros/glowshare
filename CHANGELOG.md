@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/atheros/glowshare/compare/v0.1.0...v0.1.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* harden the GlowShare container runtime ([#4](https://github.com/atheros/glowshare/issues/4)) ([c69e58b](https://github.com/atheros/glowshare/commit/c69e58b95bb42f0f9e265e65d92f799eff8d7ba5))
+
 ## 0.1.0 (2026-12-29)
 
 
