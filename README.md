@@ -104,3 +104,4 @@ npm run check
 ## License
 
 GlowShare is available under the [MIT License](LICENSE). You can use, modify, and redistribute it as long as you keep the copyright and license notice.
+- Deploy from a local build or CI with the [GlowShare CLI](cli/README.md).

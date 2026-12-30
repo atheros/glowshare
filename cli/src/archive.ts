@@ -1,8 +1,23 @@
 import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { zipSync } from 'fflate';
+import { fromBufferPromise } from 'yauzl';
 
 const limit = 128 * 1024 ** 2;
+
+export async function contents(data: Uint8Array) {
+  const zip = await fromBufferPromise(Buffer.from(data.buffer, data.byteOffset, data.length),
+    { lazyEntries: true, autoClose: false, strictFileNames: true });
+  try {
+    if (zip.entryCount > 10_000) throw new Error('Too many ZIP entries.');
+    const files = [];
+    for await (const entry of zip.eachEntry()) {
+      if (!entry.fileName.endsWith('/')) files.push({ path: entry.fileName, bytes: entry.uncompressedSize });
+    }
+    if (!files.length) throw new Error('Empty ZIP.');
+    return files;
+  } finally { zip.close(); }
+}
 
 export async function pack(path?: string) {
   if (!path) throw new Error('Choose a source directory or ZIP.');
