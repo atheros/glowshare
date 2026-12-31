@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/atheros/glowshare/compare/v0.3.0...v0.4.0) (2026-12-31)
+
+
+### Features
+
+* tag the latest Docker release on Docker Hub ([#9](https://github.com/atheros/glowshare/issues/9)) ([c25c626](https://github.com/atheros/glowshare/commit/c25c626541dbf458b41a5e438e5e390061c4ac2c))
+
 ## [0.3.0](https://github.com/atheros/glowshare/compare/v0.2.0...v0.3.0) (2026-12-30)
 
 
