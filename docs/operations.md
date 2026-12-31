@@ -8,7 +8,11 @@ Under **Settings → Actions → General → Workflow permissions**, enable **Al
 
 Use Conventional Commits for commits merged into `main`. With squash merges, use that format in the PR title and keep it as the squash commit title. `fix:` proposes a patch, `feat:` proposes a minor version, and a breaking change proposes a major version. The first release starts at `0.1.0` once there is a releasable commit on `main`. Release Please opens or updates the release PR with the proposed version and changelog.
 
-Merge the release PR when ready. The Release workflow creates the Git tag and GitHub release, then smoke-tests and scans the Linux amd64 image before pushing it to Docker Hub. Fixable high or critical vulnerabilities block publishing. The **Docker image** section of the GitHub release records the image tag, deployment reference by digest, and Git commit. If publishing fails, fix the cause and rerun **Release** from `main` with the existing release tag in the `tag` field.
+Merge the release PR when ready. The Release workflow creates the Git tag and GitHub release, then smoke-tests and scans the Linux amd64 image before pushing it to Docker Hub. Fixable high or critical vulnerabilities block publishing.
+
+Each release gets a version tag such as `0.1.0`. If GitHub marks this release as the latest, the workflow also points `latest` at the same image digest.
+
+The **Docker image** section of the GitHub release records the version tag, deployment reference by digest, and Git commit. If publishing fails, fix the cause and rerun **Release** from `main` with the existing release tag in the `tag` field. Retrying an older release leaves `latest` unchanged.
 
 To deploy, use the release's deployment reference in a Coolify **Docker Image** resource with port `4521`. Keep your runtime configuration and persistent storage attached. You can redeploy an earlier digest from its release notes. [Coolify Docker Image deployments](https://coolify.io/docs/applications/deployments/docker-image)
 
