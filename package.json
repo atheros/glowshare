@@ -1,9 +1,11 @@
 {
   "name": "glowshare",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "MIT",
   "private": true,
-  "workspaces": ["cli"],
+  "workspaces": [
+    "cli"
+  ],
   "type": "module",
   "engines": {
     "node": ">=24"
